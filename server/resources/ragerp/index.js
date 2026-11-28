@@ -3,6 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const Inventory = require('./inventory');
 const Parking = require('./parking');
+const Garage = require('./garage');
 const Dealership = require('./dealership');
 const Voice = require('./voice');
 const Admin = require('./admin');
@@ -24,6 +25,7 @@ const rotationUpdates = new Map();
 const openPhones = new Set();
 const openInventories = new Set();
 const openDealerships = new Set();
+const openGarages = new Set();
 const inventoryActionCooldowns = new Map();
 const phoneMessageCooldowns = new Map();
 const phoneAdCooldowns = new Map();
@@ -1073,6 +1075,116 @@ function purchasedVehicleStatesFor(player) {
     }
     return state;
   });
+}
+
+function garageStateFor(player) {
+  const starterVehicle = starterVehicleState(player);
+  const purchasedVehicles = purchasedVehicleStatesFor(player);
+  const vehicles = [];
+  if (starterVehicle) {
+    vehicles.push({
+      vehicleId: starterVehicle.vehicleId,
+      name: starterVehicleName,
+      plate: `${starterVehicle.plate} ${starterVehicle.region}`,
+      isOut: starterVehicle.isOut
+    });
+  }
+  purchasedVehicles.forEach((vehicle) => {
+    vehicles.push({
+      vehicleId: vehicle.vehicleId,
+      name: vehicle.name,
+      plate: `${vehicle.plate} ${vehicle.region}`,
+      isOut: vehicle.isOut
+    });
+  });
+  return { vehicles };
+}
+
+function retrieveGarageVehicle(player, vehicleId) {
+  const account = getAccount(player);
+  const accountKey = sessions.get(player.id);
+  const starterVehicle = ensureStarterVehicle(account);
+  const isStarter = starterVehicle && starterVehicle.vehicleId === vehicleId;
+  const vehicle = isStarter
+    ? starterVehicle
+    : purchasedVehicleById(account, vehicleId);
+  if (!vehicle) {
+    message(player, 'Этот автомобиль не найден среди твоих личных машин.');
+    return;
+  }
+
+  const spawned = isStarter
+    ? spawnedStarterVehicles.get(accountKey)
+    : spawnedPurchasedVehicles.get(vehicle.vehicleId);
+  const existing = isStarter ? spawned : spawned && spawned.entity;
+  if (existing && mp.vehicles.exists(existing)) {
+    message(player, 'Этот автомобиль уже находится в городе. Верни его в гараж перед повторным вызовом.');
+    return;
+  }
+  if (isStarter) {
+    spawnedStarterVehicles.delete(accountKey);
+  } else if (spawned) {
+    spawnedPurchasedVehicles.delete(vehicle.vehicleId);
+  }
+
+  const occupants = [];
+  mp.vehicles.forEach((otherVehicle) => {
+    if (otherVehicle.dimension !== 0 || !isValidPosition(otherVehicle.position)) return;
+    occupants.push({
+      x: Number(otherVehicle.position.x),
+      y: Number(otherVehicle.position.y),
+      z: Number(otherVehicle.position.z),
+      dimension: otherVehicle.dimension
+    });
+  });
+  mp.players.forEach((otherPlayer) => {
+    if (otherPlayer.dimension !== 0 || !isValidPosition(otherPlayer.position)) return;
+    occupants.push({
+      x: Number(otherPlayer.position.x),
+      y: Number(otherPlayer.position.y),
+      z: Number(otherPlayer.position.z),
+      dimension: otherPlayer.dimension
+    });
+  });
+
+  const parkingSpot = Parking.nearestFreeParkingSpot(
+    Garage.GARAGE_POSITION,
+    occupants,
+    0
+  );
+  if (!parkingSpot) {
+    message(player, 'Рядом с гаражом нет свободного места для автомобиля.');
+    return;
+  }
+
+  const model = isStarter
+    ? starterVehicle.model
+    : PersonalVehicles.canonicalModel(vehicle.model);
+  const entity = mp.vehicles.new(
+    mp.joaat(model),
+    new mp.Vector3(parkingSpot.x, parkingSpot.y, parkingSpot.z),
+    {
+      heading: parkingSpot.heading,
+      dimension: 0,
+      numberPlate: `${vehicle.plate}${vehicle.region}`,
+      locked: false,
+      engine: false
+    }
+  );
+  if (!entity) {
+    message(player, 'Не удалось выдать автомобиль. Попробуй ещё раз.');
+    return;
+  }
+
+  if (isStarter) {
+    spawnedStarterVehicles.set(accountKey, entity);
+    registerVehicleFuel(entity, accountKey, model);
+  } else {
+    spawnedPurchasedVehicles.set(vehicle.vehicleId, { accountKey, entity });
+    registerVehicleFuel(entity, accountKey, model, vehicle.vehicleId);
+  }
+  player.call('ragerp:garage:state', [JSON.stringify(garageStateFor(player))]);
+  player.call('ragerp:garage:notice', ['Автомобиль выдан на парковку рядом с гаражом.']);
 }
 
 function phoneNumbersFor(starterVehicle, purchasedVehicles) {
@@ -2895,6 +3007,10 @@ mp.events.add('ragerp:client:ui-ready', (player) => {
     position: Dealership.DEALERSHIP_POSITION,
     radius: Dealership.INTERACTION_RADIUS
   })]);
+  player.call('ragerp:garage:location', [JSON.stringify({
+    position: Garage.GARAGE_POSITION,
+    radius: Garage.INTERACTION_RADIUS
+  })]);
   if (!account.character) {
     player.call('ragerp:registration:show', [ensureStaticId(account)]);
     return;
@@ -2924,6 +3040,102 @@ function sendDealershipPurchaseResult(player, success, notice) {
     vehicles: dealershipCatalogFor(player)
   })]);
 }
+
+mp.events.add('ragerp:garage:request-open', (player) => {
+  if (!requireCharacter(player) || openGarages.has(player.id) ||
+      openPhones.has(player.id) || openInventories.has(player.id) ||
+      openDealerships.has(player.id) || hudNotifications.has(player.id) ||
+      player.vehicle || !Garage.isNear(player.position, player.dimension)) {
+    return;
+  }
+
+  try {
+    openGarages.add(player.id);
+    player.call('ragerp:garage:open', [JSON.stringify(garageStateFor(player))]);
+  } catch (error) {
+    openGarages.delete(player.id);
+    console.error('[RageRP garage] Could not open vehicle list:', error);
+    message(player, 'Не удалось открыть гараж.');
+  }
+});
+
+mp.events.add('ragerp:garage:close-request', (player) => {
+  openGarages.delete(player.id);
+});
+
+mp.events.add('ragerp:garage:retrieve', (player, vehicleId) => {
+  if (!openGarages.has(player.id) || !requireCharacter(player) ||
+      player.vehicle || !Garage.isNear(player.position, player.dimension) ||
+      typeof vehicleId !== 'string' || vehicleId.length > 128) {
+    return;
+  }
+
+  try {
+    retrieveGarageVehicle(player, vehicleId);
+  } catch (error) {
+    console.error('[RageRP garage] Could not retrieve personal vehicle:', error);
+    message(player, 'Не удалось выдать автомобиль. Попробуй позже.');
+  }
+});
+
+mp.events.add('ragerp:garage:store', (player) => {
+  if (!requireCharacter(player) || player.dimension !== 0 ||
+      !Garage.isNear(player.position, player.dimension)) return;
+  if (!player.vehicle) return;
+  if (player.seat !== -1) {
+    message(player, 'Поставить автомобиль в гараж может только водитель.');
+    return;
+  }
+  if (!Garage.isNear(player.vehicle.position, player.vehicle.dimension)) return;
+
+  const vehicle = player.vehicle;
+  const vehicleInfo = starterVehicleForEntity(vehicle);
+  if (!vehicleInfo || vehicleInfo.accountKey !== sessions.get(player.id)) {
+    message(player, 'В гараж можно поставить только свою личную машину.');
+    return;
+  }
+  let hasOtherOccupants = false;
+  mp.players.forEach((otherPlayer) => {
+    if (otherPlayer !== player && otherPlayer.vehicle === vehicle) {
+      hasOtherOccupants = true;
+    }
+  });
+  if (hasOtherOccupants) {
+    message(player, 'Попроси пассажиров выйти перед тем, как поставить машину в гараж.');
+    return;
+  }
+  if (vehicle.engine === true) {
+    message(player, 'Заглуши двигатель перед тем, как поставить машину в гараж.');
+    return;
+  }
+
+  const fuelRecord = vehicleFuelRecords.get(vehicle);
+  if (fuelRecord) {
+    VehicleFuel.setFuelForAccount(
+      vehicleInfo.account,
+      fuelRecord.model,
+      fuelRecord.fuel,
+      fuelRecord.vehicleId
+    );
+  }
+  try {
+    saveAccounts();
+    lastFuelAccountsSaveAt = Date.now();
+    vehicleAccountsDirty = false;
+  } catch (error) {
+    console.error('[RageRP garage] Could not save vehicle state before storing:', error);
+    message(player, 'Не удалось сохранить автомобиль. Он остался в городе.');
+    return;
+  }
+
+  clearVehicleRuntimeState(vehicle);
+  unregisterVehicleFuel(vehicle);
+  if (vehicleInfo.vehicleType === 'starter') {
+    spawnedStarterVehicles.delete(vehicleInfo.accountKey);
+  }
+  vehicle.destroy();
+  player.call('ragerp:garage:notice', ['Автомобиль поставлен в гараж.']);
+});
 
 mp.events.add('ragerp:dealership:request-open', (player) => {
   if (!characterFor(player) || openDealerships.has(player.id) ||
@@ -4273,6 +4485,7 @@ mp.events.add('playerQuit', (player) => {
   openPhones.delete(player.id);
   closeVehicleTrunk(player);
   openInventories.delete(player.id);
+  openGarages.delete(player.id);
   inventoryActionCooldowns.delete(player.id);
   phoneMessageCooldowns.delete(player.id);
   phoneAdCooldowns.delete(player.id);

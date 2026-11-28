@@ -1,3 +1,5 @@
+const DashboardLogic = require('./dashboard/logic');
+
 let registrationBrowser = null;
 let registrationCamera = null;
 let registrationOpen = false;
@@ -34,9 +36,17 @@ let dealershipOpen = false;
 let dealershipBootstrap = null;
 let dealershipPosition = null;
 let dealershipInteractionRadius = 5;
+let garagePosition = null;
+let garageInteractionRadius = 8;
 const playerInteractionRadius = 3;
 let dealershipMarker = null;
 let dealershipBlip = null;
+let garageMarker = null;
+let garageBlip = null;
+let garageBrowser = null;
+let garageOpen = false;
+let garageBrowserReady = false;
+let garageBootstrap = null;
 let playerInteractionBrowser = null;
 let playerInteractionOpen = false;
 let playerInteractionBrowserReady = false;
@@ -88,14 +98,9 @@ function joaatHash(value) {
   hash += hash << 15;
   return hash >>> 0;
 }
-const dashboardSupportedModels = new Set([
-  joaatHash('blista'),
-  joaatHash('bmwm5g90'),
-  joaatHash('2103'),
-  joaatHash('vaz2114'),
-  joaatHash('ragerp_vaz2106'),
-  joaatHash('ragerp_vaz2114')
-]);
+const dashboardSupportedModels = new Set(
+  DashboardLogic.supportedVehicleModels.map((model) => joaatHash(model))
+);
 const clientSettings = {
   general: {
     showHud: true,
@@ -251,9 +256,12 @@ function setDashboardVisible(visible) {
   executeDashboard('setVisible', dashboardVisible);
 }
 
-function getDashboardNativeValue(hash, handle, fallback) {
+function getDashboardNativeValue(hash, handle, fallback, namespace, method) {
   try {
-    const value = Number(mp.game.invoke(hash, handle));
+    const getter = namespace && namespace[method];
+    const value = Number(typeof getter === 'function'
+      ? getter.call(namespace, handle)
+      : mp.game.invoke(hash, handle));
     return Number.isFinite(value) ? value : fallback;
   } catch (error) {
     if (!dashboardNativeErrors.has(hash)) {
@@ -303,12 +311,38 @@ function syncVehicleDashboard() {
   const metersPerSecond = getDashboardNativeValue(
     '0xD4C4642CB7F50B5D',
     vehicle.handle,
-    0
+    0,
+    mp.game.entity,
+    'getEntitySpeed'
   );
-  const rpm = getDashboardNativeValue('0xE7B12B54', vehicle.handle, 0);
-  const currentGear = Math.round(getDashboardNativeValue('0xB4F4E566', vehicle.handle, 0));
-  const engineHealth = getDashboardNativeValue('0xC45D23BAF168AAB8', vehicle.handle, 1000);
-  const engineOn = getDashboardNativeValue('0xAE31E7DF9B5B132E', vehicle.handle, 0) === 1;
+  const rpm = getDashboardNativeValue(
+    '0xE7B12B54',
+    vehicle.handle,
+    0,
+    mp.game.vehicle,
+    'getVehicleCurrentRpm'
+  );
+  const currentGear = Math.round(getDashboardNativeValue(
+    '0xB4F4E566',
+    vehicle.handle,
+    0,
+    mp.game.vehicle,
+    'getVehicleCurrentGear'
+  ));
+  const engineHealth = getDashboardNativeValue(
+    '0xC45D23BAF168AAB8',
+    vehicle.handle,
+    1000,
+    mp.game.vehicle,
+    'getVehicleEngineHealth'
+  );
+  const engineOn = getDashboardNativeValue(
+    '0xAE31E7DF9B5B132E',
+    vehicle.handle,
+    0,
+    mp.game.vehicle,
+    'getIsVehicleEngineRunning'
+  ) === 1;
   const fuelState = dashboardFuelStates.get(vehicleId) || {};
   const indicators = dashboardSignalStates.get(vehicleId) || {};
   executeDashboard('update', {
@@ -507,6 +541,7 @@ function closeRegistration() {
 function openPhone(payload) {
   if (emoteMenuOpen) closeEmoteMenu();
   if (playerInteractionOpen) closePlayerInteraction();
+  if (garageOpen) closeGarage(true);
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
       hudNotificationOpen) return;
 
@@ -633,6 +668,53 @@ function closePlayerInteraction() {
   if (hudBrowser) setHudVisible(true);
 }
 
+function openGarage(payload) {
+  if (garageOpen) {
+    garageBootstrap = typeof payload === 'string' ? payload : JSON.stringify(payload || {});
+    if (garageBrowserReady) executeGarage('setState', garageBootstrap);
+    return;
+  }
+  if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      settingsOpen || adminOpen || hudNotificationOpen || playerInteractionOpen ||
+      currentPhoneCall) return;
+
+  garageBootstrap = typeof payload === 'string' ? payload : JSON.stringify(payload || {});
+  garageBrowserReady = false;
+  garageBrowser = mp.browsers.new('package://ragerp/garage/index.html');
+  garageOpen = true;
+  setHudVisible(false);
+  mp.gui.cursor.show(true, true);
+  mp.gui.chat.show(false);
+  updateVoiceChatMute();
+  mp.game.ui.displayHud(false);
+  mp.game.ui.displayRadar(false);
+}
+
+function closeGarage(notifyServer) {
+  if (!garageOpen) return;
+  if (garageBrowser) {
+    garageBrowser.destroy();
+    garageBrowser = null;
+  }
+  garageOpen = false;
+  garageBrowserReady = false;
+  garageBootstrap = null;
+  mp.gui.cursor.show(false, false);
+  mp.gui.chat.show(clientSettings.media.showChat);
+  updateVoiceChatMute();
+  mp.game.ui.displayHud(true);
+  mp.game.ui.displayRadar(clientSettings.general.showRadar);
+  if (hudBrowser) setHudVisible(true);
+  if (notifyServer !== false) mp.events.callRemote('ragerp:garage:close-request');
+}
+
+function executeGarage(method, payload) {
+  if (!garageBrowser || !garageOpen || !garageBrowserReady) return;
+  garageBrowser.execute(
+    `window.ragerpGarage && window.ragerpGarage.${method}(${JSON.stringify(payload)})`
+  );
+}
+
 function executePlayerInteraction(method, payload) {
   if (!playerInteractionBrowser || !playerInteractionOpen ||
       !playerInteractionBrowserReady) return;
@@ -735,6 +817,7 @@ function updatePhoneCallVoiceTarget() {
 
 function openInventory(payload) {
   if (emoteMenuOpen) closeEmoteMenu();
+  if (garageOpen) closeGarage(true);
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
       hudNotificationOpen || playerInteractionOpen) return;
 
@@ -782,7 +865,7 @@ function executeInventory(method, payload) {
 function openDealership(payload) {
   if (emoteMenuOpen) closeEmoteMenu();
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
-      hudNotificationOpen || playerInteractionOpen) return;
+      hudNotificationOpen || playerInteractionOpen || garageOpen) return;
 
   let catalog = payload;
   if (typeof payload === 'string') {
@@ -1127,6 +1210,51 @@ function setDealershipLocation(payload) {
   });
 }
 
+function setGarageLocation(payload) {
+  if (typeof payload !== 'string' || payload.length > 512) {
+    console.error('[RageRP garage] Invalid garage location payload.');
+    return;
+  }
+
+  let location;
+  try {
+    location = JSON.parse(payload);
+  } catch (error) {
+    console.error('[RageRP garage] Could not parse garage location:', error);
+    return;
+  }
+
+  const position = location && location.position;
+  const x = Number(position && position.x);
+  const y = Number(position && position.y);
+  const z = Number(position && position.z);
+  const radius = Number(location && location.radius);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) ||
+      !Number.isFinite(radius) || radius <= 0 || radius > 20) {
+    console.error('[RageRP garage] Invalid garage location or interaction radius.');
+    return;
+  }
+
+  if (garageMarker) garageMarker.destroy();
+  if (garageBlip) garageBlip.destroy();
+  garagePosition = { x, y, z };
+  garageInteractionRadius = radius;
+  const worldPosition = new mp.Vector3(x, y, z);
+  garageMarker = mp.markers.new(1, worldPosition, 1.15, {
+    bobUpAndDown: true,
+    color: [93, 189, 255, 190],
+    dimension: 0,
+    visible: true
+  });
+  garageBlip = mp.blips.new(357, worldPosition, {
+    color: 3,
+    dimension: 0,
+    name: 'Гараж',
+    scale: 0.8,
+    shortRange: true
+  });
+}
+
 function dealershipIsNearby(maxDistance) {
   if (!dealershipPosition || !mp.players.local || mp.players.local.dimension !== 0) return false;
 
@@ -1137,10 +1265,20 @@ function dealershipIsNearby(maxDistance) {
   return dx * dx + dy * dy + dz * dz <= maxDistance * maxDistance;
 }
 
+function garageIsNearby(maxDistance) {
+  if (!garagePosition || !mp.players.local || mp.players.local.dimension !== 0) return false;
+
+  const position = mp.players.local.position;
+  const dx = position.x - garagePosition.x;
+  const dy = position.y - garagePosition.y;
+  const dz = position.z - garagePosition.z;
+  return dx * dx + dy * dy + dz * dz <= maxDistance * maxDistance;
+}
+
 function requestDealershipOpen() {
   if (dealershipOpen || phoneOpen || inventoryOpen || registrationOpen ||
       settingsOpen || hudNotificationOpen || playerInteractionOpen ||
-      currentPhoneCall || radioOpen || emoteMenuOpen) return;
+      garageOpen || currentPhoneCall || radioOpen || emoteMenuOpen) return;
   if (mp.players.local && mp.players.local.vehicle) {
     if (dashboardVehicleIsTracked(mp.players.local.vehicle)) {
       mp.events.callRemote('ragerp:vehicle:service');
@@ -1227,7 +1365,14 @@ function getVehicleUnderCameraCrosshair(entityHandle) {
 function requestPlayerInteraction() {
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
       settingsOpen || hudNotificationOpen || playerInteractionOpen || emoteMenuOpen ||
-      currentPhoneCall) return;
+      garageOpen || currentPhoneCall) return;
+
+  if (garageIsNearby(garageInteractionRadius)) {
+    mp.events.callRemote(mp.players.local.vehicle
+      ? 'ragerp:garage:store'
+      : 'ragerp:garage:request-open');
+    return;
+  }
 
   const entityHandle = entityHandleUnderCameraCrosshair();
   const target = getPlayerUnderCameraCrosshair(entityHandle);
@@ -1334,7 +1479,7 @@ function isChatInputAvailable() {
   return clientSettings.media.showChat &&
     !radioOpen && !registrationOpen && !settingsOpen && !dealershipOpen &&
     !emoteMenuOpen && !adminOpen && !phoneOpen && !inventoryOpen &&
-    !playerInteractionOpen && !hudNotificationOpen;
+    !playerInteractionOpen && !garageOpen && !hudNotificationOpen;
 }
 
 function setAdminFlyEnabled(enabled) {
@@ -1372,7 +1517,7 @@ function updateAdminFly() {
   mp.game.controls.disableAllControlActions(0);
   if (player.vehicle || chatInputOpen || phoneOpen || inventoryOpen ||
       registrationOpen || settingsOpen || adminOpen || dealershipOpen ||
-      emoteMenuOpen || playerInteractionOpen || hudNotificationOpen || radioOpen) return;
+      emoteMenuOpen || playerInteractionOpen || garageOpen || hudNotificationOpen || radioOpen) return;
 
   const now = Date.now();
   const elapsedSeconds = Math.min(Math.max((now - adminFlyLastUpdateAt) / 1000, 0), 0.05);
@@ -1444,13 +1589,14 @@ function dispatchClientKey(keyCode) {
     if (adminOpen) {
       closeAdmin(true);
     } else if (!radioOpen && !registrationOpen && !settingsOpen && !dealershipOpen &&
+        !garageOpen &&
         !emoteMenuOpen && !phoneOpen && !inventoryOpen && !playerInteractionOpen &&
         !hudNotificationOpen && !currentPhoneCall) {
       mp.events.callRemote('ragerp:admin:request-open');
     }
     return;
   }
-  if (radioOpen || registrationOpen || settingsOpen || dealershipOpen ||
+  if (radioOpen || registrationOpen || settingsOpen || dealershipOpen || garageOpen ||
       emoteMenuOpen || adminOpen) return;
 
   if (isClientKeyBound('settings', keyCode)) {
@@ -1795,6 +1941,7 @@ function restoreClientSettings() {
 function openAdmin(payload) {
   if (emoteMenuOpen) closeEmoteMenu();
   if (playerInteractionOpen) closePlayerInteraction();
+  if (garageOpen) closeGarage(true);
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
       settingsOpen || adminOpen || hudNotificationOpen || currentPhoneCall) return;
   let bootstrap = payload;
@@ -1845,7 +1992,7 @@ function executeAdmin(method, payload) {
 
 function openSettings() {
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || emoteMenuOpen ||
-      hudNotificationOpen || settingsOpen || playerInteractionOpen) return;
+      hudNotificationOpen || settingsOpen || playerInteractionOpen || garageOpen) return;
 
   settingsBrowserReady = false;
   settingsBrowser = mp.browsers.new('package://ragerp/settings/index.html');
@@ -1929,6 +2076,7 @@ applyKeyBindings(clientSettings.bindings, clientSettings.alternateBindings);
 updateVoiceChatMute();
 mp.keys.bind(0x1B, false, () => {
   if (playerInteractionOpen) closePlayerInteraction();
+  if (garageOpen) closeGarage(true);
 });
 mp.keys.bind(0xDB, false, () => requestDashboardSignal('left'));
 mp.keys.bind(0xDD, false, () => requestDashboardSignal('right'));
@@ -1961,6 +2109,9 @@ mp.events.add('browserDomReady', (browser) => {
     } else {
       executePlayerInteraction('setPlayerMode', playerInteractionTargetName);
     }
+  } else if (browser === garageBrowser) {
+    garageBrowserReady = true;
+    executeGarage('setState', garageBootstrap);
   } else if (browser === emoteBrowser) {
     emoteBrowserReady = true;
     executeEmotes('setVisible', emoteMenuOpen);
@@ -2123,7 +2274,7 @@ mp.events.add('ragerp:vehicle:fuel:update', (vehicleIdValue, payload) => {
       typeof state.dirtLevel !== 'number' || !Number.isFinite(state.dirtLevel) ||
       state.dirtLevel < 0 || state.dirtLevel > 15 ||
       typeof state.engineOn !== 'boolean' ||
-      !['blista', 'bmwm5g90'].includes(state.model)) return;
+      !DashboardLogic.isSupportedVehicleModel(state.model)) return;
   dashboardFuelStates.set(vehicleId, state);
   const vehicle = mp.players.local && mp.players.local.vehicle;
   if (dashboardVehicleRemoteId(vehicle) === vehicleId) {
@@ -2358,6 +2509,32 @@ mp.events.add('ragerp:inventory:action', (action, payload) => {
 });
 
 mp.events.add('ragerp:dealership:location', setDealershipLocation);
+mp.events.add('ragerp:garage:location', setGarageLocation);
+
+mp.events.add('ragerp:garage:open', (payload) => {
+  openGarage(payload);
+});
+
+mp.events.add('ragerp:garage:state', (payload) => {
+  executeGarage('setState', payload);
+});
+
+mp.events.add('ragerp:garage:notice', (text) => {
+  if (typeof text === 'string' && text) mp.game.graphics.notify(text);
+});
+
+mp.events.add('ragerp:garage:close', () => {
+  if (garageOpen) closeGarage(false);
+});
+
+mp.events.add('ragerp:garage:close-request', () => {
+  if (garageOpen) closeGarage(true);
+});
+
+mp.events.add('ragerp:garage:retrieve', (vehicleId) => {
+  if (!garageOpen || typeof vehicleId !== 'string' || !vehicleId || vehicleId.length > 128) return;
+  mp.events.callRemote('ragerp:garage:retrieve', vehicleId);
+});
 
 mp.events.add('ragerp:dealership:open', (payload) => {
   openDealership(payload);
@@ -2437,8 +2614,8 @@ mp.events.add('render', () => {
     }
   }
 
-  if (phoneOpen || inventoryOpen || dealershipOpen || settingsOpen || adminOpen || emoteMenuOpen ||
-      hudNotificationOpen || playerInteractionOpen) {
+  if (phoneOpen || inventoryOpen || dealershipOpen || garageOpen || settingsOpen ||
+      adminOpen || emoteMenuOpen || hudNotificationOpen || playerInteractionOpen) {
     mp.game.controls.disableAllControlActions(0);
   }
   if (radioInVehicle) {
@@ -2459,11 +2636,29 @@ mp.events.add('render', () => {
 
   if (!phoneOpen && !inventoryOpen && !dealershipOpen && !registrationOpen && !adminOpen &&
       !emoteMenuOpen &&
-      !settingsOpen && !playerInteractionOpen) {
+      !settingsOpen && !playerInteractionOpen && !garageOpen) {
     mp.game.ui.displayRadar(clientSettings.general.showRadar);
+  }
+  if (!garageOpen && !phoneOpen && !inventoryOpen && !dealershipOpen &&
+      !playerInteractionOpen && garageIsNearby(garageInteractionRadius + 1)) {
+    const inVehicle = Boolean(mp.players.local && mp.players.local.vehicle);
+    mp.game.graphics.drawText(
+      inVehicle
+        ? 'ГАРАЖ  ·  ЗАГЛУШИ ДВИГАТЕЛЬ И НАЖМИ E'
+        : 'ГАРАЖ  ·  НАЖМИ E',
+      [0.5, 0.88],
+      {
+        font: 4,
+        color: [93, 189, 255, 255],
+        scale: [0.36, 0.36],
+        outline: true,
+        centre: true
+      }
+    );
   }
   if (!dealershipOpen && !phoneOpen && !inventoryOpen && !playerInteractionOpen &&
       !(mp.players.local && mp.players.local.vehicle) &&
+      !garageIsNearby(garageInteractionRadius + 1) &&
       dealershipIsNearby(dealershipInteractionRadius + 1)) {
     mp.game.graphics.drawText('АВТОСАЛОН  ·  НАЖМИ E', [0.5, 0.88], {
       font: 4,
@@ -2485,7 +2680,7 @@ mp.events.add('render', () => {
     !clientSettings.combat.showCrosshair ||
     (clientSettings.general.showHud && hudVisible && !adminOpen &&
       !phoneOpen && !inventoryOpen && !dealershipOpen && !settingsOpen &&
-      !registrationOpen && !playerInteractionOpen);
+      !registrationOpen && !playerInteractionOpen && !garageOpen);
   if (hideNativeCrosshair && typeof mp.game.ui.hideHudComponentThisFrame === 'function') {
     mp.game.ui.hideHudComponentThisFrame(14);
   }

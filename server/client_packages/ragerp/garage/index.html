@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>Гараж</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="garage-overlay">
+    <section class="garage-panel" role="dialog" aria-modal="true" aria-labelledby="garage-title">
+      <header class="garage-header">
+        <div>
+          <p class="eyebrow">ЛИЧНЫЙ ТРАНСПОРТ</p>
+          <h1 id="garage-title">Гараж</h1>
+        </div>
+        <button class="close-button" id="close-garage" type="button" aria-label="Закрыть">×</button>
+      </header>
+      <p class="garage-description">Выбери автомобиль, чтобы забрать его на парковку рядом.</p>
+      <div class="vehicle-list" id="vehicle-list" aria-live="polite"></div>
+      <p class="garage-hint">Чтобы поставить машину в гараж, подъедь к маркеру, заглуши двигатель и нажми E.</p>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

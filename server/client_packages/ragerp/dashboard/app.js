@@ -69,7 +69,10 @@
       ? data.indicators
       : {};
 
-    cluster.setAttribute('aria-label', `Приборная панель: ${data.model === 'bmwm5g90' ? 'BMW M5' : 'Blista'}`);
+    cluster.setAttribute(
+      'aria-label',
+      `Приборная панель: ${window.ragerpDashboardLogic.vehicleDisplayName(data.model)}`
+    );
     speed.textContent = String(speedValue).padStart(3, '0');
     gear.textContent = typeof data.gear === 'string' && data.gear.length <= 3 ? data.gear : '—';
     rpmBar.style.width = `${Math.round(rpm * 100)}%`;

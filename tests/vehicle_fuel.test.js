@@ -28,6 +28,24 @@ test('fuel is stored independently by personal vehicle ID', () => {
   assert.equal(fuel.fuelForAccount(account, 'ragerp_vaz2114', 'samara-one'), 55);
 });
 
+test('dashboard accepts custom vehicle models and displays their correct names', () => {
+  for (const model of [
+    'blista',
+    'bmwm5g90',
+    'ragerp_vaz2106',
+    'ragerp_vaz2114',
+    '2103',
+    'vaz2114'
+  ]) {
+    assert.equal(dashboardLogic.isSupportedVehicleModel(model), true);
+    assert.equal(fuel.isSupportedModel(model), true);
+  }
+
+  assert.equal(dashboardLogic.isSupportedVehicleModel('adder'), false);
+  assert.equal(dashboardLogic.vehicleDisplayName('ragerp_vaz2106'), 'ВАЗ-2106');
+  assert.equal(dashboardLogic.vehicleDisplayName('ragerp_vaz2114'), 'ВАЗ-2114');
+});
+
 test('fuel values are bounded and unsupported models are not persisted', () => {
   const account = {};
   assert.equal(fuel.setFuelForAccount(account, 'blista', -5), 0);
