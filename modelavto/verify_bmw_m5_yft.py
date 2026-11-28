@@ -28,6 +28,11 @@ if asset.physics is None or asset.physics.lod1 is None:
     raise RuntimeError("The YFT is missing its vehicle physics LOD")
 
 lod = asset.physics.lod1
+root_cg_offset = lod.root_cg_offset
+if not 0.3 <= root_cg_offset[2] <= 1.1:
+    raise RuntimeError(
+        f"The chassis center of gravity is outside the expected height: {root_cg_offset[2]:.3f} m"
+    )
 embedded_textures = asset.drawable.shader_group.embedded_textures
 models = [model for level_models in asset.drawable.models.values() for model in level_models]
 geometry_count = sum(len(model.geometries) for model in models)
@@ -93,5 +98,6 @@ print("WHEEL_DRAWABLES", len(wheel_bones))
 print("PANEL_DRAWABLES", len(panel_bones))
 print("EMBEDDED_TEXTURES", len(embedded_textures))
 print("BODY_DIMENSIONS", tuple(round(float(value), 3) for value in body_dimensions))
+print("ROOT_CG_OFFSET", tuple(round(float(value), 3) for value in root_cg_offset))
 print("MODELS", len(models))
 print("GEOMETRIES", geometry_count)

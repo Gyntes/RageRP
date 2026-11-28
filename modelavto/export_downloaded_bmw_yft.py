@@ -215,15 +215,24 @@ def join_model(meshes, name, drawable, SollumType, LODLevel, anchor=None):
         set_active_and_select(meshes)
         bpy.ops.object.join()
         obj = bpy.context.object
+    old_world = obj.matrix_world.copy()
     obj.name = name
     obj.parent = drawable
+    obj.matrix_parent_inverse = Matrix.Identity(4)
     ensure_model_lod(obj, SollumType, LODLevel)
 
     if anchor is not None:
-        old_world = obj.matrix_world.copy()
+        obj.matrix_world = old_world
         new_world = anchor.matrix_world.copy()
         obj.data.transform(new_world.inverted() @ old_world)
-        obj.matrix_world = new_world
+        obj.matrix_world = Matrix.Identity(4)
+    else:
+        location, rotation, _scale = old_world.decompose()
+        obj.matrix_world = (
+            Matrix.Translation(location)
+            @ rotation.to_matrix().to_4x4()
+            @ Matrix.Scale(0.01, 4)
+        )
 
     return obj
 
@@ -538,7 +547,10 @@ def create_collision(
 ):
     bound = create_bound_box()
     bound.name = name
-    bound.location = location
+    bone = fragment.data.bones.get(bone_name)
+    if bone is None:
+        raise RuntimeError(f"The vehicle skeleton is missing the {bone_name} bone")
+    bound.location = bone.matrix_local.inverted() @ Vector(location)
     bound.dimensions = dimensions
     bound.data.materials.append(create_collision_material(0))
     bound.parent = composite
@@ -605,6 +617,12 @@ def main():
         steering_face_count,
     ) = extract_panel_geometry(source_body_meshes, steering_pivot)
     panel_hinges = panel_hinge_locations(panel_bounds)
+    source_body_bounds = None
+    for source_mesh in body_meshes:
+        source_body_bounds = merge_bounds(
+            source_body_bounds,
+            object_world_bounds(source_mesh),
+        )
 
     os.makedirs(os.path.join(OUTPUT_DIR, "stream", "gen8"), exist_ok=True)
     fragment = bpy.data.objects.new(ASSET_NAME, bpy.data.armatures.new(ASSET_NAME + "_skeleton"))
@@ -639,6 +657,19 @@ def main():
     if body is None:
         raise RuntimeError("Failed to combine the static body geometry")
     body.data.transform(Matrix.Scale(BODY_SCALE_CORRECTION, 4))
+    bpy.context.view_layer.update()
+    body_bounds = object_world_bounds(body)
+    if source_body_bounds is None or body_bounds is None:
+        raise RuntimeError("Could not calculate the static body geometry bounds")
+    body_bounds_error = max(
+        abs(source_body_bounds[bound][axis] - body_bounds[bound][axis])
+        for bound in range(2)
+        for axis in range(3)
+    )
+    if body_bounds_error > 0.01:
+        raise RuntimeError(
+            f"The static body transform differs from its source by {body_bounds_error:.3f} m"
+        )
 
     wheel_models = {}
     for source_name, bone_name in WHEEL_ROOTS.items():
@@ -766,6 +797,11 @@ def main():
         raise RuntimeError("Sollumz could not read back the generated YFT fragment")
     if exported_asset.physics is None or exported_asset.physics.lod1 is None:
         raise RuntimeError("The generated YFT does not contain a physics LOD")
+    root_cg_offset = exported_asset.physics.lod1.root_cg_offset
+    if not 0.3 <= root_cg_offset[2] <= 1.1:
+        raise RuntimeError(
+            f"The chassis center of gravity is outside the expected height: {root_cg_offset[2]:.3f} m"
+        )
     if len(exported_asset.drawable.shader_group.embedded_textures) < 10:
         raise RuntimeError("The generated YFT does not contain the source vehicle textures")
     static_models = [
@@ -782,6 +818,16 @@ def main():
         for geometry in model.geometries
     ])
     body_dimensions = body_positions.max(axis=0) - body_positions.min(axis=0)
+    exported_body_bounds = (body_positions.min(axis=0), body_positions.max(axis=0))
+    yft_body_bounds_error = max(
+        abs(float(source_body_bounds[bound][axis]) - float(exported_body_bounds[bound][axis]))
+        for bound in range(2)
+        for axis in range(3)
+    )
+    if yft_body_bounds_error > 0.01:
+        raise RuntimeError(
+            f"The exported YFT body differs from its source by {yft_body_bounds_error:.3f} m"
+        )
     if body_dimensions[1] < 4.0 or body_dimensions[0] < 1.0 or body_dimensions[2] < 0.8:
         raise RuntimeError(
             "The exported static vehicle body is too small: "
@@ -830,6 +876,7 @@ def main():
         raise RuntimeError(f"The YFT has no drawable geometry attached to {STEERING_BONE}")
 
     blend_path = Path(OUTPUT_DIR, ASSET_NAME + "_fragment.blend")
+    bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=str(blend_path))
     print("BMW_YFT_BUILD_OK", output_file, output_file.stat().st_size)
     print("BMW_YFT_BLEND", blend_path)
@@ -841,6 +888,9 @@ def main():
     print("BMW_STEERING_PIVOT", tuple(round(value, 3) for value in steering_pivot))
     print("BMW_EMBEDDED_TEXTURES", embedded_texture_count)
     print("BMW_BODY_DIMENSIONS", tuple(round(float(value), 3) for value in body_dimensions))
+    print("BMW_BODY_BOUNDS_ERROR", round(float(body_bounds_error), 4))
+    print("BMW_YFT_BODY_BOUNDS_ERROR", round(float(yft_body_bounds_error), 4))
+    print("BMW_ROOT_CG_OFFSET", tuple(round(float(value), 3) for value in root_cg_offset))
     print("BMW_ROUNDTRIP_TEXTURES", len(exported_asset.drawable.shader_group.embedded_textures))
     print("BMW_ROUNDTRIP_WHEELS", wheel_child_count)
     print("BMW_ROUNDTRIP_PANELS", panel_child_count)
