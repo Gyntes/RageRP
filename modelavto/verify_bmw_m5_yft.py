@@ -56,6 +56,10 @@ if body_dimensions[0] < 1.0 or body_dimensions[1] < 4.0 or body_dimensions[2] < 
     )
 groups = {group.name: (index, group) for index, group in enumerate(lod.groups)}
 children_by_group = {child.group_index: child for child in lod.children}
+bone_indices = {
+    bone.name: index
+    for index, bone in enumerate(asset.drawable.skeleton.bones)
+}
 wheel_bones = ("wheel_lf", "wheel_rf", "wheel_lr", "wheel_rr")
 panel_bones = (
     "door_dside_f",
@@ -68,8 +72,17 @@ panel_bones = (
 steering_bone = "steeringwheel"
 if not set(wheel_bones + panel_bones + (steering_bone,)).issubset(bone_names):
     raise RuntimeError("The YFT is missing one or more standard wheel, panel, or steering bones")
+chassis = next(
+    (bone for bone in asset.drawable.skeleton.bones if bone.name == "chassis"),
+    None,
+)
+if chassis is None or np.max(np.abs(np.asarray(chassis.position))) > 0.001:
+    raise RuntimeError("The YFT chassis root bone is not at the vehicle origin")
 if len(lod.groups) < 11:
     raise RuntimeError("The YFT is missing chassis, wheel, or panel physics groups")
+for bone_name in panel_bones:
+    if bone_name not in groups:
+        raise RuntimeError(f"The YFT is missing the {bone_name} panel physics group")
 
 def verify_moving_drawables(bone_names, label):
     for bone_name in bone_names:
@@ -81,9 +94,19 @@ def verify_moving_drawables(bone_names, label):
             raise RuntimeError(f"The YFT is missing the {bone_name} {label} drawable")
 
 verify_moving_drawables(wheel_bones, "wheel")
-verify_moving_drawables(panel_bones, "panel")
-if not any(model.has_skin for model in models):
-    raise RuntimeError("The YFT is missing the skinned steering-wheel drawable")
+skinned_models = [model for model in models if model.has_skin]
+for bone_name in panel_bones + (steering_bone,):
+    bone_index = bone_indices[bone_name]
+    has_weighted_geometry = any(
+        np.any(
+            (geometry.vertex_buffer["BlendIndices"] == bone_index)
+            & (geometry.vertex_buffer["BlendWeights"] > 0)
+        )
+        for model in skinned_models
+        for geometry in model.geometries
+    )
+    if not has_weighted_geometry:
+        raise RuntimeError(f"The YFT has no skinned geometry attached to {bone_name}")
 if geometry_count == 0:
     raise RuntimeError("The YFT drawable has no geometry")
 if len(embedded_textures) < 10:
@@ -95,7 +118,7 @@ print("BONES", len(asset.drawable.skeleton.bones))
 print("PHYSICS_GROUPS", len(lod.groups))
 print("PHYSICS_CHILDREN", len(lod.children))
 print("WHEEL_DRAWABLES", len(wheel_bones))
-print("PANEL_DRAWABLES", len(panel_bones))
+print("SKINNED_MOVABLE_PARTS", len(panel_bones) + 1)
 print("EMBEDDED_TEXTURES", len(embedded_textures))
 print("BODY_DIMENSIONS", tuple(round(float(value), 3) for value in body_dimensions))
 print("ROOT_CG_OFFSET", tuple(round(float(value), 3) for value in root_cg_offset))

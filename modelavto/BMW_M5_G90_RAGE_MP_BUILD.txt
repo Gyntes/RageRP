@@ -8,10 +8,12 @@ Ready-to-stage files
 
 The vehicle is exported as a GTA V YFT fragment. YDR is a drawable format and
 does not replace the vehicle fragment format needed by a drivable vehicle.
+Doors, bonnet, boot, and steering wheel use skinned geometry in vehicle model
+space; wheel drawables remain attached to their physics bones.
 The RPF contains content.xml, setup2.xml, vehicles.meta, handling.meta, and
 the vehicle RPF with bmwm5g90.yft. The YFT round-trip check found 18 bones,
-11 physics groups, four wheel drawables, six panel drawables, one skinned
-steering-wheel drawable, 29 embedded textures, and 34 geometry entries.
+11 physics groups, four wheel drawables, seven skinned movable parts, 29
+embedded textures, and 49 geometry entries.
 
 Local test procedure
 --------------------

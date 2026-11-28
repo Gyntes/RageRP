@@ -206,9 +206,11 @@ def ensure_model_lod(obj, SollumType, LODLevel):
         poly.use_smooth = True
 
 
-def join_model(meshes, name, drawable, SollumType, LODLevel, anchor=None):
+def join_model(meshes, name, drawable, SollumType, LODLevel, anchor=None, model_space=False):
     if not meshes:
         return None
+    if anchor is not None and model_space:
+        raise ValueError("A model cannot be both pivot-relative and in vehicle model space")
     if len(meshes) == 1:
         obj = meshes[0]
     else:
@@ -225,6 +227,10 @@ def join_model(meshes, name, drawable, SollumType, LODLevel, anchor=None):
         obj.matrix_world = old_world
         new_world = anchor.matrix_world.copy()
         obj.data.transform(new_world.inverted() @ old_world)
+        obj.matrix_world = Matrix.Identity(4)
+    elif model_space:
+        obj.matrix_world = old_world
+        obj.data.transform(old_world)
         obj.matrix_world = Matrix.Identity(4)
     else:
         location, rotation, _scale = old_world.decompose()
@@ -493,12 +499,12 @@ def create_bones(
 
     bones = {}
     chassis = armature.edit_bones.new("chassis")
-    chassis.head = (0.0, 0.0, 0.72)
-    chassis.tail = (0.0, 0.08, 0.72)
+    chassis.head = (0.0, 0.0, 0.0)
+    chassis.tail = (0.0, 0.08, 0.0)
     bones["chassis"] = chassis
 
     vehicle_bones = {
-        "chassis_dummy": (0.0, 0.0, 0.72),
+        "chassis_dummy": (0.0, 0.0, 0.0),
         "seat_dside_f": (-0.38, 0.62, 0.48),
         "seat_pside_f": (0.38, 0.62, 0.48),
         "seat_dside_r": (-0.38, -0.78, 0.48),
@@ -589,6 +595,10 @@ def main():
     source_wheels = {name: bpy.data.objects.get(name) for name in WHEEL_ROOTS}
     if any(obj is None for obj in source_wheels.values()):
         raise RuntimeError("One or more wheel pivots are missing from the source model")
+    source_wheel_pivots = {
+        source_name: obj.matrix_world.translation.copy()
+        for source_name, obj in source_wheels.items()
+    }
 
     wheel_meshes = {name: mesh_descendants(obj) for name, obj in source_wheels.items()}
     if any(not meshes for meshes in wheel_meshes.values()):
@@ -688,36 +698,33 @@ def main():
 
     panel_models = {}
     for bone_name in PANEL_BONES:
-        anchor = bpy.data.objects.new(ASSET_NAME + "." + bone_name + ".hinge", None)
-        bpy.context.scene.collection.objects.link(anchor)
-        anchor.matrix_world = Matrix.Translation(panel_hinges[bone_name])
         model = join_model(
             panel_objects[bone_name],
             ASSET_NAME + "." + bone_name,
             drawable,
             SollumType,
             LODLevel,
-            anchor=anchor,
+            model_space=True,
         )
-        bpy.data.objects.remove(anchor, do_unlink=True)
         if model is None:
             raise RuntimeError(f"No extracted drawable geometry for {bone_name}")
-        model.sollumz_is_physics_child_mesh = True
-        add_child_of_bone_constraint(model, fragment, bone_name)
+        weights = model.vertex_groups.new(name=bone_name)
+        weights.add(
+            [vertex.index for vertex in model.data.vertices],
+            1.0,
+            "REPLACE",
+        )
+        add_armature_modifier(model, fragment)
         panel_models[bone_name] = model
 
-    steering_anchor = bpy.data.objects.new(ASSET_NAME + "." + STEERING_BONE + ".pivot", None)
-    bpy.context.scene.collection.objects.link(steering_anchor)
-    steering_anchor.matrix_world = Matrix.Translation(steering_pivot)
     steering_model = join_model(
         steering_objects,
         ASSET_NAME + "." + STEERING_BONE,
         drawable,
         SollumType,
         LODLevel,
-        anchor=steering_anchor,
+        model_space=True,
     )
-    bpy.data.objects.remove(steering_anchor, do_unlink=True)
     if steering_model is None:
         raise RuntimeError(f"No extracted drawable geometry for {STEERING_BONE}")
     steering_weights = steering_model.vertex_groups.new(name=STEERING_BONE)
@@ -802,6 +809,27 @@ def main():
         raise RuntimeError(
             f"The chassis center of gravity is outside the expected height: {root_cg_offset[2]:.3f} m"
         )
+    skeleton_bones = {bone.name: bone for bone in exported_asset.drawable.skeleton.bones}
+    chassis_bone = skeleton_bones.get("chassis")
+    if chassis_bone is None or np.max(np.abs(np.asarray(chassis_bone.position))) > 0.001:
+        raise RuntimeError("The exported chassis root bone is not at the vehicle origin")
+    expected_bone_positions = dict(panel_hinges)
+    expected_bone_positions[STEERING_BONE] = steering_pivot
+    expected_bone_positions.update({
+        bone_name: source_wheel_pivots[source_name]
+        for source_name, bone_name in WHEEL_ROOTS.items()
+    })
+    for bone_name, expected_position in expected_bone_positions.items():
+        bone = skeleton_bones.get(bone_name)
+        if bone is None:
+            raise RuntimeError(f"The YFT is missing the {bone_name} skeleton bone")
+        position_error = np.max(
+            np.abs(np.asarray(expected_position) - np.asarray(bone.position))
+        )
+        if position_error > 0.01:
+            raise RuntimeError(
+                f"The exported {bone_name} pivot is displaced by {position_error:.3f} m"
+            )
     if len(exported_asset.drawable.shader_group.embedded_textures) < 10:
         raise RuntimeError("The generated YFT does not contain the source vehicle textures")
     static_models = [
@@ -849,31 +877,51 @@ def main():
         wheel_child_count += 1
     if wheel_child_count != len(WHEEL_ROOTS):
         raise RuntimeError(f"Expected {len(WHEEL_ROOTS)} wheel drawables, found {wheel_child_count}")
-    panel_child_count = 0
     for bone_name in PANEL_BONES:
         group = physics_groups.get(bone_name)
         if group is None:
             raise RuntimeError(f"The generated YFT is missing the {bone_name} physics group")
-        child = next(
-            (child for child in physics_children if child.group_index == exported_asset.physics.lod1.groups.index(group)),
-            None,
-        )
-        if child is None or child.drawable is None or not any(child.drawable.models.values()):
-            raise RuntimeError(f"The generated YFT is missing the {bone_name} panel drawable")
-        panel_child_count += 1
-    if panel_child_count != len(PANEL_BONES):
-        raise RuntimeError(f"Expected {len(PANEL_BONES)} movable panels, found {panel_child_count}")
-    skeleton_bones = {bone.name: bone for bone in exported_asset.drawable.skeleton.bones}
-    if any(name not in skeleton_bones for name in PANEL_BONES + (STEERING_BONE,)):
-        raise RuntimeError("The YFT is missing one or more required vehicle bones")
-    steering_drawables = [
+    skinned_drawables = [
         model
         for lod_models in exported_asset.drawable.models.values()
         for model in lod_models
         if model.has_skin
     ]
-    if not steering_drawables or not any(model.geometries for model in steering_drawables):
-        raise RuntimeError(f"The YFT has no drawable geometry attached to {STEERING_BONE}")
+    expected_skin_bounds = dict(panel_bounds)
+    expected_skin_bounds[STEERING_BONE] = steering_bounds
+    skeleton_indices = {
+        bone.name: index
+        for index, bone in enumerate(exported_asset.drawable.skeleton.bones)
+    }
+    for bone_name, expected_bounds in expected_skin_bounds.items():
+        bone_index = skeleton_indices.get(bone_name)
+        if bone_index is None:
+            raise RuntimeError(f"The YFT is missing the {bone_name} skeleton bone")
+        weighted_positions = []
+        for model in skinned_drawables:
+            for geometry in model.geometries:
+                vertex_buffer = geometry.vertex_buffer
+                bone_weights = vertex_buffer["BlendWeights"]
+                bone_indices = vertex_buffer["BlendIndices"]
+                selected = np.any(
+                    (bone_indices == bone_index) & (bone_weights > 0),
+                    axis=1,
+                )
+                if np.any(selected):
+                    weighted_positions.append(vertex_buffer["Position"][selected])
+        if not weighted_positions:
+            raise RuntimeError(f"The YFT has no skinned geometry attached to {bone_name}")
+        positions = np.concatenate(weighted_positions)
+        exported_bounds = (positions.min(axis=0), positions.max(axis=0))
+        bounds_error = max(
+            abs(float(expected_bounds[bound][axis]) - float(exported_bounds[bound][axis]))
+            for bound in range(2)
+            for axis in range(3)
+        )
+        if bounds_error > 0.01:
+            raise RuntimeError(
+                f"The exported {bone_name} geometry is displaced by {bounds_error:.3f} m"
+            )
 
     blend_path = Path(OUTPUT_DIR, ASSET_NAME + "_fragment.blend")
     bpy.context.preferences.filepaths.save_version = 0
@@ -893,8 +941,7 @@ def main():
     print("BMW_ROOT_CG_OFFSET", tuple(round(float(value), 3) for value in root_cg_offset))
     print("BMW_ROUNDTRIP_TEXTURES", len(exported_asset.drawable.shader_group.embedded_textures))
     print("BMW_ROUNDTRIP_WHEELS", wheel_child_count)
-    print("BMW_ROUNDTRIP_PANELS", panel_child_count)
-    print("BMW_ROUNDTRIP_STEERING_MODELS", len(steering_drawables))
+    print("BMW_ROUNDTRIP_SKINNED_MOVABLE_PARTS", len(expected_skin_bounds))
 
 
 if __name__ == "__main__":
