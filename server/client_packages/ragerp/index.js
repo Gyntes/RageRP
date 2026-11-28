@@ -2198,6 +2198,10 @@ mp.events.add('ragerp:admin:logs-response', (payload) => {
   executeAdmin('setLogs', payload);
 });
 
+mp.events.add('ragerp:admin:vehicles-state', (payload) => {
+  executeAdmin('setVehicles', payload);
+});
+
 mp.events.add('ragerp:admin:action', (payload) => {
   mp.events.callRemote('ragerp:admin:action', typeof payload === 'string'
     ? payload

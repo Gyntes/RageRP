@@ -128,8 +128,121 @@
     });
   }
 
+  function createVehicleEntry(title, description, buttonLabel, buttonClass, onClick, disabled) {
+    const row = document.createElement('article');
+    row.className = 'vehicle-entry';
+    const details = document.createElement('div');
+    details.className = 'vehicle-entry-details';
+    const name = document.createElement('strong');
+    name.textContent = title;
+    const subtitle = document.createElement('small');
+    subtitle.textContent = description;
+    details.append(name, subtitle);
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = buttonLabel;
+    if (buttonClass) button.className = buttonClass;
+    button.disabled = Boolean(disabled);
+    button.addEventListener('click', onClick);
+    row.append(details, button);
+    return row;
+  }
+
+  function renderVehicleManager() {
+    const catalogList = document.getElementById('vehicle-catalog-list');
+    const activeList = document.getElementById('admin-vehicle-list');
+    if (!catalogList || !activeList) return;
+    catalogList.innerHTML = '';
+    activeList.innerHTML = '';
+
+    const catalog = Array.isArray(state.vehicleCatalog) ? state.vehicleCatalog : [];
+    const adminVehicles = Array.isArray(state.adminVehicles) ? state.adminVehicles : [];
+    document.getElementById('vehicle-catalog-heading').textContent =
+      `Автомобили сервера · ${catalog.length}`;
+    document.getElementById('admin-vehicles-heading').textContent =
+      `Тестовые машины в мире · ${adminVehicles.length}`;
+
+    if (!catalog.length) {
+      const empty = document.createElement('p');
+      empty.className = 'vehicle-manager-empty';
+      empty.textContent = 'Нет зарегистрированных моделей для спавна.';
+      catalogList.appendChild(empty);
+    } else {
+      catalog.forEach(function (vehicle) {
+        const spawnable = vehicle.spawnable === true && Boolean(vehicle.modelId);
+        catalogList.appendChild(createVehicleEntry(
+          String(vehicle.name || vehicle.modelId || 'Автомобиль'),
+          spawnable
+            ? String(vehicle.modelId)
+            : `Нет modelId · ${String(vehicle.catalogId || 'модель не настроена')}`,
+          spawnable ? 'Создать' : 'Нет модели',
+          '',
+          function () {
+            trigger('ragerp:admin:action', {
+              action: 'spawn_test_vehicle',
+              modelId: String(vehicle.modelId || '')
+            });
+          },
+          !spawnable
+        ));
+      });
+    }
+
+    if (!adminVehicles.length) {
+      const empty = document.createElement('p');
+      empty.className = 'vehicle-manager-empty';
+      empty.textContent = 'Тестовых машин администраторов в мире нет.';
+      activeList.appendChild(empty);
+    } else {
+      adminVehicles.forEach(function (vehicle) {
+        activeList.appendChild(createVehicleEntry(
+          String(vehicle.name || 'Тестовый автомобиль'),
+          `${String(vehicle.plate || 'Без номера')} · ${String(vehicle.ownerName || vehicle.ownerStaticId || 'Администратор')} · ${String(vehicle.modelId || '')}`,
+          'Удалить',
+          'danger',
+          function () {
+            trigger('ragerp:admin:action', {
+              action: 'delete_test_vehicle',
+              ownerStaticId: String(vehicle.ownerStaticId || '')
+            });
+          }
+        ));
+      });
+    }
+  }
+
+  function openVehicleManager() {
+    const modal = document.getElementById('admin-modal');
+    const form = document.getElementById('admin-modal-form');
+    const fields = document.getElementById('admin-modal-fields');
+    form.classList.add('vehicle-manager-form');
+    fields.classList.add('vehicle-manager-fields');
+    document.getElementById('admin-modal-title').textContent = 'Автомобили сервера';
+    document.getElementById('cancel-modal').textContent = 'Закрыть';
+    fields.innerHTML =
+      '<p class="vehicle-manager-hint">Здесь показан весь каталог сервера. Для спавна модели в её конфигурации должен быть указан реальный modelId.</p>' +
+      '<div class="vehicle-manager-grid">' +
+        '<section class="vehicle-manager-section">' +
+          '<h3 id="vehicle-catalog-heading">Автомобили сервера</h3>' +
+          '<div id="vehicle-catalog-list" class="vehicle-manager-list"></div>' +
+        '</section>' +
+        '<section class="vehicle-manager-section">' +
+          '<h3 id="admin-vehicles-heading">Тестовые машины в мире</h3>' +
+          '<div id="admin-vehicle-list" class="vehicle-manager-list"></div>' +
+        '</section>' +
+      '</div>';
+    modal.dataset.action = 'vehicles';
+    modal.dataset.targetStaticId = '';
+    modal.hidden = false;
+    renderVehicleManager();
+  }
+
   function closeModal() {
     document.getElementById('admin-modal').hidden = true;
+    document.getElementById('admin-modal-form').classList.remove('vehicle-manager-form');
+    document.getElementById('admin-modal-fields').classList.remove('vehicle-manager-fields');
+    document.getElementById('cancel-modal').textContent = 'Отмена';
   }
 
   function openModal(action) {
@@ -137,6 +250,9 @@
         'give_money', 'give_item', 'player_info'].includes(action)) return;
 
     const modal = document.getElementById('admin-modal');
+    document.getElementById('admin-modal-form').classList.remove('vehicle-manager-form');
+    document.getElementById('admin-modal-fields').classList.remove('vehicle-manager-fields');
+    document.getElementById('cancel-modal').textContent = 'Отмена';
     const title = document.getElementById('admin-modal-title');
     const fields = document.getElementById('admin-modal-fields');
     fields.innerHTML = '';
@@ -186,6 +302,7 @@
   document.getElementById('close-admin').addEventListener('click', function () {
     trigger('ragerp:admin:close');
   });
+  document.getElementById('open-vehicles').addEventListener('click', openVehicleManager);
   document.getElementById('close-modal').addEventListener('click', closeModal);
   document.getElementById('cancel-modal').addEventListener('click', closeModal);
   document.getElementById('player-search').addEventListener('input', renderPlayers);
@@ -213,6 +330,7 @@
     event.preventDefault();
     const modal = document.getElementById('admin-modal');
     const action = modal.dataset.action;
+    if (action === 'vehicles') return;
     const targetStaticId = modal.dataset.targetStaticId;
     const formData = new FormData(event.currentTarget);
     const payload = { action, targetStaticId };
@@ -238,6 +356,15 @@
       if (Array.isArray(value.players)) state.players = value.players;
       renderPlayers();
       renderLogs(value.logs);
+    },
+    setVehicles: function (payload) {
+      const value = typeof payload === 'string' ? JSON.parse(payload) : payload;
+      if (!value || typeof value !== 'object') return;
+      if (Array.isArray(value.vehicleCatalog)) state.vehicleCatalog = value.vehicleCatalog;
+      if (Array.isArray(value.adminVehicles)) state.adminVehicles = value.adminVehicles;
+      if (document.getElementById('admin-modal').dataset.action === 'vehicles') {
+        renderVehicleManager();
+      }
     },
     setPlayerInfo: function (payload) {
       const value = typeof payload === 'string' ? JSON.parse(payload) : payload;

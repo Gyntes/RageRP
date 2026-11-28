@@ -5,16 +5,69 @@ const vehicles = Object.freeze({
   ragerp_vaz2114: Object.freeze({ name: 'ВАЗ-2114', plate: 'TEST2114' })
 });
 
-function getVehicle(modelId) {
+function getVehicle(modelId, dealershipVehicles) {
   if (typeof modelId !== 'string') return null;
   const normalizedModelId = modelId.trim().toLowerCase();
-  return Object.prototype.hasOwnProperty.call(vehicles, normalizedModelId)
-    ? vehicles[normalizedModelId]
+  if (Object.prototype.hasOwnProperty.call(vehicles, normalizedModelId)) {
+    return vehicles[normalizedModelId];
+  }
+
+  const catalogVehicle = getVehicleCatalog(dealershipVehicles).find((vehicle) =>
+    vehicle.spawnable && vehicle.modelId === normalizedModelId
+  );
+  return catalogVehicle
+    ? { name: catalogVehicle.name, plate: catalogVehicle.plate }
     : null;
 }
 
-function getSupportedModelIds() {
-  return Object.keys(vehicles);
+function getVehicleCatalog(dealershipVehicles) {
+  const catalog = Object.keys(vehicles).map((modelId) => ({
+    modelId,
+    name: vehicles[modelId].name,
+    plate: vehicles[modelId].plate,
+    spawnable: true
+  }));
+  const knownModels = new Set(catalog.map((vehicle) => vehicle.modelId));
+  const knownCatalogIds = new Set();
+
+  (Array.isArray(dealershipVehicles) ? dealershipVehicles : []).forEach((vehicle) => {
+    if (!vehicle || typeof vehicle !== 'object') return;
+    const catalogId = String(vehicle.id || '').trim();
+    const name = typeof vehicle.name === 'string' && vehicle.name.trim()
+      ? vehicle.name.trim()
+      : catalogId;
+    const modelId = typeof vehicle.model === 'string'
+      ? vehicle.model.trim().toLowerCase()
+      : '';
+    if (modelId && /^[a-z0-9_]+$/.test(modelId)) {
+      if (knownModels.has(modelId)) return;
+      knownModels.add(modelId);
+      catalog.push({
+        modelId,
+        name: name || modelId,
+        plate: `TEST${modelId.replace(/[^a-z0-9]/g, '').slice(0, 4).toUpperCase()}`,
+        spawnable: true
+      });
+      return;
+    }
+
+    if (!catalogId || knownCatalogIds.has(catalogId)) return;
+    knownCatalogIds.add(catalogId);
+    catalog.push({
+      catalogId,
+      modelId: '',
+      name: name || catalogId,
+      plate: '',
+      spawnable: false
+    });
+  });
+  return catalog;
+}
+
+function getSupportedModelIds(dealershipVehicles) {
+  return getVehicleCatalog(dealershipVehicles)
+    .filter((vehicle) => vehicle.spawnable)
+    .map((vehicle) => vehicle.modelId);
 }
 
 function spawnPosition(position, heading, distance) {
@@ -35,6 +88,7 @@ function spawnPosition(position, heading, distance) {
 
 module.exports = {
   getVehicle,
+  getVehicleCatalog,
   getSupportedModelIds,
   spawnPosition
 };

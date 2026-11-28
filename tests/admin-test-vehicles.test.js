@@ -15,6 +15,30 @@ test('admin test vehicle lookup only accepts supported model IDs', () => {
   assert.equal(AdminTestVehicles.getVehicle('toString'), null);
 });
 
+test('admin vehicle catalog distinguishes spawnable from display-only dealership entries', () => {
+  const dealershipVehicles = [
+    { id: 'existing', name: 'Existing VAZ', model: 'ragerp_vaz2106' },
+    { id: 'new-car', name: 'New server car', model: 'new_server_car' },
+    { id: 'display-only', name: 'Display only car' },
+    { id: 'invalid', name: 'Invalid model', model: 'new-car' }
+  ];
+
+  const catalog = AdminTestVehicles.getVehicleCatalog(dealershipVehicles);
+  assert.equal(catalog.filter((vehicle) => vehicle.modelId === 'ragerp_vaz2106').length, 1);
+  assert.ok(catalog.some((vehicle) =>
+    vehicle.modelId === 'new_server_car' && vehicle.name === 'New server car'
+  ));
+  assert.ok(catalog.some((vehicle) =>
+    vehicle.catalogId === 'display-only' && vehicle.spawnable === false
+  ));
+  assert.ok(catalog.some((vehicle) =>
+    vehicle.catalogId === 'invalid' && vehicle.spawnable === false
+  ));
+  assert.equal(AdminTestVehicles.getVehicle(' NEW_SERVER_CAR ', dealershipVehicles).name,
+    'New server car');
+  assert.equal(AdminTestVehicles.getVehicle('new-car', dealershipVehicles), null);
+});
+
 test('admin test vehicle spawn position is five metres ahead of the player', () => {
   assert.deepEqual(
     AdminTestVehicles.spawnPosition({ x: 10, y: 25, z: 30 }, 0),

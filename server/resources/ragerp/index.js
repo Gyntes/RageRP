@@ -38,6 +38,7 @@ const vehicleLockCooldowns = new Map();
 const spawnedStarterVehicles = new Map();
 const spawnedPurchasedVehicles = new Map();
 const adminTestVehicles = new Map();
+const adminTestVehicleDetails = new Map();
 const vehicleFuelRecords = new WeakMap();
 const trackedFuelVehicles = new Map();
 const vehicleFuelDisplayStates = new Map();
@@ -1805,6 +1806,44 @@ function adminPlayerSnapshot() {
   }));
 }
 
+function adminTestVehicleSnapshot() {
+  const vehicles = [];
+  adminTestVehicles.forEach((entity, ownerPlayerId) => {
+    if (!entity || !mp.vehicles.exists(entity)) {
+      adminTestVehicles.delete(ownerPlayerId);
+      adminTestVehicleDetails.delete(ownerPlayerId);
+      return;
+    }
+
+    const details = adminTestVehicleDetails.get(ownerPlayerId);
+    if (!details) return;
+    vehicles.push({
+      ownerStaticId: details.ownerStaticId,
+      ownerName: details.ownerName,
+      modelId: details.modelId,
+      name: details.name,
+      plate: details.plate
+    });
+  });
+  return vehicles;
+}
+
+function adminVehicleState() {
+  return {
+    vehicleCatalog: AdminTestVehicles.getVehicleCatalog(Dealership.VEHICLES),
+    adminVehicles: adminTestVehicleSnapshot()
+  };
+}
+
+function broadcastAdminVehicleState() {
+  const payload = JSON.stringify(adminVehicleState());
+  mp.players.forEach((player) => {
+    if (adminIsAuthorized(player)) {
+      player.call('ragerp:admin:vehicles-state', [payload]);
+    }
+  });
+}
+
 function phoneStateFor(player) {
   const account = getAccount(player);
   ensureStarterVehicle(account);
@@ -2407,7 +2446,8 @@ function showHelp(player) {
   message(player, 'Автомобиль: наведи камеру на машину и нажми E. Управляй ключами в приложении «Моя машина».');
   message(player, 'Автосалон: нажми E у отметки в городе, чтобы посмотреть каталог машин.');
   message(player, 'Машина: двигатель 2, замок L, радио Q; поворотники [ ] и аварийка \\. Заправка — E у АЗС.');
-  message(player, 'Администраторам: /veh <blista|bmwm5g90|ragerp_vaz2106|ragerp_vaz2114> — тестовый автомобиль; /fly — полёт.');
+  message(player,
+    `Администраторам: /veh <${AdminTestVehicles.getSupportedModelIds(Dealership.VEHICLES).join('|')}> — тестовый автомобиль; /fly — полёт.`);
   message(player, 'Тестовая карта: /maptest — перейти к пилоту Тулы. HUD: /hudtest — проверить уведомление.');
 }
 
@@ -2571,29 +2611,32 @@ function openAdminMenu(player) {
     staticId,
     categories: Admin.LOG_CATEGORIES,
     players: adminPlayerSnapshot(),
-    logs: Admin.getLogs(null, '', 100)
+    logs: Admin.getLogs(null, '', 100),
+    vehicleCatalog: AdminTestVehicles.getVehicleCatalog(Dealership.VEHICLES),
+    adminVehicles: adminTestVehicleSnapshot()
   })]);
 }
 
 function spawnAdminTestVehicle(player, modelId) {
-  if (!requireCharacter(player)) return;
+  if (!requireCharacter(player)) return false;
   if (!adminIsAuthorized(player)) {
     message(player, 'Доступ к тестовому автомобилю запрещён.');
-    return;
+    return false;
   }
 
-  const config = AdminTestVehicles.getVehicle(modelId);
+  const config = AdminTestVehicles.getVehicle(modelId, Dealership.VEHICLES);
   if (!config) {
-    message(player, `Используй /veh <${AdminTestVehicles.getSupportedModelIds().join('|')}>.`);
-    return;
+    message(player,
+      `Используй /veh <${AdminTestVehicles.getSupportedModelIds(Dealership.VEHICLES).join('|')}>.`);
+    return false;
   }
   if (player.vehicle) {
     message(player, 'Выйди из текущей машины перед тестовым спавном.');
-    return;
+    return false;
   }
   if (!isValidPosition(player.position)) {
     message(player, 'Не удалось определить позицию для тестового спавна.');
-    return;
+    return false;
   }
 
   const numericHeading = Number(player.heading);
@@ -2601,7 +2644,7 @@ function spawnAdminTestVehicle(player, modelId) {
   const position = AdminTestVehicles.spawnPosition(player.position, heading);
   if (!position) {
     message(player, 'Не удалось определить позицию для тестового спавна.');
-    return;
+    return false;
   }
   const normalizedModelId = modelId.trim().toLowerCase();
   const vehicle = mp.vehicles.new(mp.joaat(normalizedModelId),
@@ -2614,7 +2657,7 @@ function spawnAdminTestVehicle(player, modelId) {
     });
   if (!vehicle) {
     message(player, `RAGE:MP не смог создать ${config.name}. Проверь загрузку модели.`);
-    return;
+    return false;
   }
 
   const previousVehicle = adminTestVehicles.get(player.id);
@@ -2622,12 +2665,58 @@ function spawnAdminTestVehicle(player, modelId) {
     previousVehicle.destroy();
     unregisterVehicleFuel(previousVehicle);
   }
+  adminTestVehicleDetails.delete(player.id);
   adminTestVehicles.set(player.id, vehicle);
   registerVehicleFuel(vehicle, sessions.get(player.id), normalizedModelId);
   const account = getAccount(player);
-  Admin.recordLog('admin_online', 'test_vehicle_spawn', ensureStaticId(account), null,
+  const staticId = ensureStaticId(account);
+  adminTestVehicleDetails.set(player.id, {
+    ownerStaticId: staticId,
+    ownerName: `${account.character.firstName} ${account.character.lastName}`,
+    modelId: normalizedModelId,
+    name: config.name,
+    plate: config.plate
+  });
+  Admin.recordLog('admin_online', 'test_vehicle_spawn', staticId, null,
     `Создан тестовый автомобиль: ${config.name}.`);
   message(player, `Тестовый автомобиль ${config.name} создан рядом.`);
+  broadcastAdminVehicleState();
+  return true;
+}
+
+function deleteAdminTestVehicle(player, ownerStaticId) {
+  const targetStaticId = String(ownerStaticId || '').trim();
+  if (!/^\d{3}-\d{3}$/.test(targetStaticId)) {
+    message(player, 'Не удалось определить владельца тестового автомобиля.');
+    return;
+  }
+
+  let ownerPlayerId = null;
+  let details = null;
+  adminTestVehicleDetails.forEach((entry, playerId) => {
+    if (entry.ownerStaticId === targetStaticId) {
+      ownerPlayerId = playerId;
+      details = entry;
+    }
+  });
+  const vehicle = ownerPlayerId === null
+    ? null
+    : adminTestVehicles.get(ownerPlayerId);
+  if (!vehicle || !mp.vehicles.exists(vehicle) || !details) {
+    message(player, 'Тестовый автомобиль больше не находится в городе.');
+    broadcastAdminVehicleState();
+    return;
+  }
+
+  vehicle.destroy();
+  unregisterVehicleFuel(vehicle);
+  adminTestVehicles.delete(ownerPlayerId);
+  adminTestVehicleDetails.delete(ownerPlayerId);
+  const issuerStaticId = ensureStaticId(getAccount(player));
+  Admin.recordLog('admin_online', 'test_vehicle_delete', issuerStaticId, targetStaticId,
+    `Удалён тестовый автомобиль ${details.name} (${details.plate}).`);
+  message(player, `Тестовый автомобиль ${details.name} удалён.`);
+  broadcastAdminVehicleState();
 }
 
 function handleCommand(player, command) {
@@ -4271,6 +4360,14 @@ mp.events.add('ragerp:admin:action', (player, payload) => {
   const target = targetStaticId ? findOnlinePlayerByStaticId(targetStaticId) : null;
 
   switch (request.action) {
+    case 'spawn_test_vehicle':
+      spawnAdminTestVehicle(player, request.modelId);
+      break;
+
+    case 'delete_test_vehicle':
+      deleteAdminTestVehicle(player, request.ownerStaticId);
+      break;
+
     case 'spectate':
     case 'teleport':
       if (!target) {
@@ -4455,6 +4552,8 @@ mp.events.add('playerQuit', (player) => {
     unregisterVehicleFuel(adminTestVehicle);
   }
   adminTestVehicles.delete(player.id);
+  adminTestVehicleDetails.delete(player.id);
+  broadcastAdminVehicleState();
   adminFlyingPlayers.delete(player.id);
   const account = getAccount(player);
   if (account && account.character) {
