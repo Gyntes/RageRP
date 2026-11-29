@@ -16,7 +16,10 @@ const PersonalVehicles = require('./personal-vehicles');
 const AdminTestVehicles = require('./admin-test-vehicles');
 const Factions = require('./factions');
 const Mchs = require('./mchs');
+const Police = require('./police');
 const Businesses = require('./businesses');
+const Housing = require('./housing');
+const Reputation = require('./reputation');
 
 const dataDirectory = path.join(__dirname, 'data');
 const accountsFile = path.join(dataDirectory, 'accounts.json');
@@ -32,6 +35,7 @@ const openDealerships = new Set();
 const openGarages = new Set();
 const openBusinesses = new Set();
 const openBusinessIds = new Map();
+const housingSessions = new Map();
 const businessActionCooldowns = new Map();
 const inventoryActionCooldowns = new Map();
 const phoneMessageCooldowns = new Map();
@@ -66,6 +70,7 @@ const playtimeCheckpointAt = new Map();
 const voiceRouteStates = new Map();
 const phoneCalls = new Map();
 const phoneCallByPlayer = new Map();
+const policeEscorts = new Map();
 const adminFrozenPlayers = new Map();
 const adminFlyingPlayers = new Set();
 const phoneAds = [];
@@ -153,6 +158,7 @@ const factionManager = new Factions.FactionManager({
 const mchsManager = new Mchs.MchsManager({
   reportFilePath: path.join(dataDirectory, 'mchs-reports.json')
 });
+const policeManager = new Police.PoliceManager();
 const businessManager = new Businesses.BusinessManager({
   filePath: path.join(dataDirectory, 'businesses.json'),
   saveAccounts
@@ -1615,10 +1621,13 @@ function cancelTheftAttempt(attempt, notice) {
 
 function maybeSendPoliceTheftAlert(stage, player, vehicleInfo) {
   const settings = VehicleTheftConfig.policeAlert;
-  if (!VehicleAccess.shouldAlertPolice(stage, Math.random(), settings)) return;
+  const confirmedTheft = stage === 'vehicle-started';
+  if (!confirmedTheft &&
+      !VehicleAccess.shouldAlertPolice(stage, Math.random(), settings)) return;
   const alert = {
     type: 'vehicle-theft',
     stage,
+    vehicleId: vehicleInfo.vehicle.vehicleId,
     plate: `${vehicleInfo.vehicle.plate} ${vehicleInfo.vehicle.region}`,
     model: vehicleInfo.vehicle.model,
     position: {
@@ -1628,6 +1637,14 @@ function maybeSendPoliceTheftAlert(stage, player, vehicleInfo) {
     },
     dimension: vehicleInfo.entity.dimension
   };
+  if (confirmedTheft) {
+    alert.suspectStaticId = ensureStaticId(getAccount(player));
+  } else {
+    alert.suspectStaticId = null;
+  }
+  const call = processPoliceTheftAlert(alert, player);
+  if (!call) return;
+  alert.callId = call.id;
   mp.events.call('ragerp:police:vehicle-theft', JSON.stringify(alert));
 }
 
@@ -2469,10 +2486,14 @@ function spawnPlayer(player, character) {
 
 function showHelp(player) {
   message(player, '/register <Имя> <Фамилия> <возраст> [male|female] — резервное создание персонажа');
-  message(player, '/stats, /bank, /deposit <сумма>, /withdraw <сумма>');
+  message(player, '/stats, /rep, /bank, /deposit <сумма>, /withdraw <сумма>');
   message(player, 'Инвентарь: I; быстрые слоты: 1–4. Предметы выдаются разрешённым администраторам через /inventorygive.');
   message(player, '/job [courier|unemployed], /work, /faction, /me <текст>');
+  message(player, 'Жильё: /home — статус, /home rent — аренда/продление за 1 000 ₽ на 24 часа, E у точки — вход/выход.');
   message(player, 'МЧС: /call 101 — сообщить о пожаре; /fires — активные вызовы; /mchs inspect safe [описание] или violation <штраф> [описание]; /mchs reports.');
+  if (isPoliceMember(player)) {
+    message(player, 'МВД: /police calls, /police respond <ID дела>, /police wanted, /police escort <статик ID>, /police arrest <статик ID>.');
+  }
   message(player, 'Фракции: /faction invite <faction|org> <статик ID>, /faction accept|decline <ID>, /faction leave <faction|org>.');
   if (adminIsAuthorized(player)) {
     message(player, '/factionadmin createorg <статик ID лидера> <название> или /factionadmin setrank <faction|org> <ID группы> <статик ID> <ранг; для настраиваемых фракций — ID звания из планшета>.');
@@ -2696,6 +2717,169 @@ function isMchsMember(player) {
   return Boolean(membership && membership.id === 'mchs');
 }
 
+function isPoliceMember(player) {
+  const character = characterFor(player);
+  const membership = character
+    ? factionManager.membership(character, 'faction')
+    : null;
+  return Boolean(membership && membership.id === 'police');
+}
+
+function notifyPoliceMembers(text) {
+  mp.players.forEach((player) => {
+    if (isPoliceMember(player)) message(player, text);
+  });
+}
+
+function policeDistanceSquared(first, second) {
+  if (!Police.isValidPosition(first) || !Police.isValidPosition(second)) {
+    return Infinity;
+  }
+  const dx = Number(first.x) - Number(second.x);
+  const dy = Number(first.y) - Number(second.y);
+  const dz = Number(first.z) - Number(second.z);
+  return dx * dx + dy * dy + dz * dz;
+}
+
+function isNearPoliceStation(position) {
+  return policeDistanceSquared(position, Police.POLICE_STATION_POSITION) <= 12 * 12;
+}
+
+function formatPolicePosition(position) {
+  return `${Math.round(position.x)}, ${Math.round(position.y)}`;
+}
+
+function personalVehicleInfoById(vehicleId) {
+  let result = null;
+  for (const entity of spawnedStarterVehicles.values()) {
+    if (!entity || !mp.vehicles.exists(entity)) continue;
+    const vehicleInfo = starterVehicleForEntity(entity);
+    if (vehicleInfo && vehicleInfo.vehicle.vehicleId === vehicleId) {
+      result = vehicleInfo;
+      break;
+    }
+  }
+  if (result) return result;
+
+  const spawned = spawnedPurchasedVehicles.get(vehicleId);
+  if (!spawned || !spawned.entity || !mp.vehicles.exists(spawned.entity)) return null;
+  return starterVehicleForEntity(spawned.entity);
+}
+
+function lockStolenVehicleForOwner(vehicleId) {
+  const vehicleInfo = personalVehicleInfoById(vehicleId);
+  if (!vehicleInfo) {
+    hotwiredVehicles.delete(vehicleId);
+    return null;
+  }
+
+  const updatedVehicle = Object.assign({}, vehicleInfo.vehicle, { locked: true });
+  persistVehicleRecord(vehicleInfo.account, updatedVehicle);
+  hotwiredVehicles.delete(vehicleId);
+  vehicleInfo.entity.engine = false;
+  vehicleInfo.entity.locked = true;
+  vehicleDoorStates.delete(vehicleId);
+  return vehicleInfo;
+}
+
+function releasePoliceEscort(suspectStaticId, notice) {
+  const escort = policeEscorts.get(suspectStaticId);
+  if (!escort) return null;
+  policeEscorts.delete(suspectStaticId);
+
+  const target = findOnlinePlayerByStaticId(suspectStaticId);
+  if (target) {
+    target.player.call('ragerp:police:restrained', [false]);
+    if (notice) message(target.player, notice);
+  }
+  return escort;
+}
+
+function cleanupPoliceEscortsForPlayer(staticId) {
+  releasePoliceEscort(staticId, 'Сопровождение прекращено.');
+  Array.from(policeEscorts.entries()).forEach(([suspectStaticId, escort]) => {
+    if (escort.officerStaticId === staticId) {
+      releasePoliceEscort(suspectStaticId, 'Сопровождение прекращено.');
+    }
+  });
+}
+
+function releasePoliceCustody(staticId) {
+  const record = accountByStaticId(staticId);
+  if (!record || !record.account.character) return false;
+  const character = record.account.character;
+  character.position = Object.assign({}, Police.RELEASE_POSITION);
+  const online = playerByAccountKey(record.key);
+  if (online) {
+    online.freezePosition(false);
+    online.dimension = 0;
+    online.position = new mp.Vector3(
+      Police.RELEASE_POSITION.x,
+      Police.RELEASE_POSITION.y,
+      Police.RELEASE_POSITION.z
+    );
+    online.call('ragerp:police:restrained', [false]);
+    message(online, 'Срок заключения завершён. Ты освобождён.');
+  }
+  return true;
+}
+
+function processPoliceTheftAlert(alert, player) {
+  const call = policeManager.recordTheftAlert(alert, Date.now());
+  if (!call) {
+    console.error('[RageRP police] Could not record a vehicle theft dispatch.');
+    return null;
+  }
+
+  if (alert.stage === 'vehicle-started') {
+    const account = getAccount(player);
+    const character = characterFor(player);
+    const staticId = account ? ensureStaticId(account) : null;
+    const previousWanted = character && character.policeWanted
+      ? Object.assign({}, character.policeWanted)
+      : null;
+    const previousReputation = Reputation.scoreFor(character);
+    const sameActiveTheft = Boolean(
+      character &&
+      character.policeWanted &&
+      character.policeWanted.vehicleId === call.vehicleId &&
+      policeManager.remainingMs('wanted', staticId, character, Date.now()) > 0
+    );
+    const wanted = policeManager.setWanted(staticId, character, call, Date.now());
+    if (wanted.error) {
+      console.error('[RageRP police] Could not create a wanted record:', wanted.error);
+      return call;
+    }
+    const reputationChange = sameActiveTheft
+      ? null
+      : Reputation.adjust(character, -Reputation.CONFIRMED_THEFT_PENALTY);
+
+    try {
+      saveAccounts();
+    } catch (error) {
+      policeManager.clearWanted(staticId, character);
+      character.reputation = previousReputation;
+      if (previousWanted) {
+        character.policeWanted = previousWanted;
+        policeManager.resumeCharacter(staticId, character, Date.now());
+      }
+      console.error('[RageRP police] Could not persist a wanted record:', error);
+      message(player, 'Розыск не удалось сохранить. Обратись к администратору.');
+      return call;
+    }
+    const reputationNotice = reputationChange && reputationChange.applied < 0
+      ? ` Репутация: ${reputationChange.current}/${Reputation.MAX_REPUTATION}.`
+      : '';
+    message(player, `Зафиксирован угон автомобиля. Ты объявлен в розыск.${reputationNotice}`);
+  }
+
+  const description = call.stage === 'vehicle-started'
+    ? `Угон подтверждён: ${call.plate}, ${formatPolicePosition(call.position)}; подозреваемый ${call.suspectStaticId}.`
+    : `Возможная попытка угона: ${call.plate}, ${formatPolicePosition(call.position)}.`;
+  notifyPoliceMembers(`Вызов ${call.id}: ${description} Используй /police calls.`);
+  return call;
+}
+
 function sendMchsIncidentState(player) {
   if (!player || !characterFor(player)) return;
   const incidents = isMchsMember(player)
@@ -2779,6 +2963,286 @@ function handleMchsFires(player) {
       `${index + 1}. ${location} · ${formatMchsPosition(incident.position)} · ID ${incident.id}`
     );
   });
+}
+
+function handlePoliceCommand(player, args) {
+  if (!requireCharacter(player)) return;
+  if (!isPoliceMember(player)) {
+    message(player, 'Команда доступна только сотрудникам МВД.');
+    return;
+  }
+
+  const action = String(args[0] || '').toLowerCase();
+  const officerStaticId = factionStaticId(player);
+  const now = Date.now();
+  if (action === 'calls') {
+    const calls = policeManager.activeCallsAt(now);
+    if (!calls.length) {
+      message(player, 'Активных полицейских вызовов нет.');
+      return;
+    }
+
+    calls.forEach((call) => {
+      const state = call.stage === 'vehicle-started'
+        ? `угон подтверждён, подозреваемый ${call.suspectStaticId}`
+        : 'возможная попытка угона, личность неизвестна';
+      const assigned = call.assignedOfficerStaticId
+        ? `; экипаж ${call.assignedOfficerStaticId}`
+        : '';
+      message(
+        player,
+        `${call.id}: ${state}; ${call.plate}, ${call.model}; ${formatPolicePosition(call.position)}${assigned}.`
+      );
+    });
+    return;
+  }
+
+  if (action === 'respond') {
+    const callId = String(args[1] || '');
+    const result = policeManager.assignCall(callId, officerStaticId, now);
+    if (result.error) {
+      const notices = {
+        'invalid-request': 'Укажи полный ID вызова.',
+        'call-not-found': 'Вызов уже закрыт или истёк.',
+        'call-already-assigned': 'Этот вызов уже принял другой сотрудник.'
+      };
+      message(player, notices[result.error] || 'Не удалось принять вызов.');
+      return;
+    }
+
+    const call = result.call;
+    player.call('ragerp:phone:waypoint', [JSON.stringify({
+      x: call.position.x,
+      y: call.position.y
+    })]);
+    message(player, `Вызов ${call.id} принят. Маршрут отмечен на GPS.`);
+    return;
+  }
+
+  if (action === 'wanted') {
+    const wantedAccounts = Object.keys(accounts)
+      .map((key) => ({ key, account: accounts[key] }))
+      .filter((entry) => entry.account && entry.account.character &&
+        entry.account.character.policeWanted)
+      .slice(0, 20);
+    if (!wantedAccounts.length) {
+      message(player, 'Активных розыскных записей нет.');
+      return;
+    }
+
+    wantedAccounts.forEach((entry) => {
+      const character = entry.account.character;
+      const staticId = ensureStaticId(entry.account);
+      const online = playerByAccountKey(entry.key);
+      const remaining = policeManager.remainingMs(
+        'wanted',
+        staticId,
+        character,
+        now
+      );
+      if (remaining <= 0) return;
+      const name = `${character.firstName} ${character.lastName}`;
+      const presence = online ? 'в городе' : 'не в городе';
+      message(
+        player,
+        `${staticId} — ${name}, ${presence}, осталось ${Math.ceil(remaining / 60000)} мин.; дело ${character.policeWanted.caseId}.`
+      );
+    });
+    return;
+  }
+
+  if (action === 'escort') {
+    const suspectStaticId = String(args[1] || '');
+    if (!/^\d{3}-\d{3}$/.test(suspectStaticId) ||
+        !player.vehicle || player.seat !== -1 ||
+        player.dimension !== 0) {
+      message(player, 'Использование: сядь за руль транспорта и введи /police escort <статик ID> рядом с разыскиваемым.');
+      return;
+    }
+
+    const target = findOnlinePlayerByStaticId(suspectStaticId);
+    if (!target || !target.player) {
+      const accountTarget = accountByStaticId(suspectStaticId);
+      const targetCharacter = accountTarget && accountTarget.account.character;
+      if (!targetCharacter || !targetCharacter.policeWanted) {
+        message(player, 'Разыскиваемый персонаж не найден.');
+      } else {
+        message(player, 'Разрешено задерживать только игрока, который сейчас в городе.');
+      }
+      return;
+    }
+
+    const suspect = target.player;
+    const suspectCharacter = characterFor(suspect);
+    const wanted = suspectCharacter && suspectCharacter.policeWanted;
+    if (!wanted || policeManager.remainingMs(
+      'wanted',
+      suspectStaticId,
+      suspectCharacter,
+      now
+    ) <= 0) {
+      message(player, 'У этого персонажа нет активного розыска.');
+      return;
+    }
+    if (suspect === player || suspect.dimension !== player.dimension ||
+        suspect.vehicle ||
+        policeDistanceSquared(player.position, suspect.position) > 4 * 4 ||
+        policeEscorts.has(suspectStaticId)) {
+      message(player, 'Подойди к разыскиваемому на расстояние до 4 м; он должен быть вне транспорта.');
+      return;
+    }
+
+    const call = policeManager.getCall(wanted.caseId, now);
+    if (call && call.assignedOfficerStaticId &&
+        call.assignedOfficerStaticId !== officerStaticId) {
+      message(player, 'Дело сопровождает другой сотрудник.');
+      return;
+    }
+    if (call && !call.assignedOfficerStaticId) {
+      const assignment = policeManager.assignCall(call.id, officerStaticId, now);
+      if (assignment.error) {
+        message(player, 'Не удалось принять вызов по этому делу.');
+        return;
+      }
+    }
+    if (typeof suspect.putIntoVehicle !== 'function') {
+      console.error('[RageRP police] RAGE:MP Player.putIntoVehicle is unavailable.');
+      message(player, 'Сервер не поддерживает посадку задержанного в транспорт.');
+      return;
+    }
+
+    try {
+      suspect.putIntoVehicle(player.vehicle, 0);
+    } catch (error) {
+      console.error('[RageRP police] Could not seat a suspect for escort:', error);
+      message(player, 'Не удалось посадить задержанного в транспорт.');
+      return;
+    }
+    if (suspect.vehicle !== player.vehicle || suspect.seat !== 0) {
+      message(player, 'Посадка не завершилась. Освободи пассажирское место и попробуй снова.');
+      return;
+    }
+
+    policeEscorts.set(suspectStaticId, {
+      officerStaticId,
+      callId: wanted.caseId,
+      vehicle: player.vehicle
+    });
+    suspect.call('ragerp:police:restrained', [true]);
+    message(player, `${target.name} доставляется в участок.`);
+    message(suspect, 'Ты задержан. Ожидай оформления в полицейском участке.');
+    return;
+  }
+
+  if (action === 'arrest') {
+    const suspectStaticId = String(args[1] || '');
+    const target = findOnlinePlayerByStaticId(suspectStaticId);
+    const escort = policeEscorts.get(suspectStaticId);
+    const suspect = target && target.player;
+    const suspectCharacter = suspect && characterFor(suspect);
+    const wanted = suspectCharacter && suspectCharacter.policeWanted;
+    if (!/^\d{3}-\d{3}$/.test(suspectStaticId) ||
+        !escort || escort.officerStaticId !== officerStaticId ||
+        !suspect || !wanted || wanted.caseId !== escort.callId) {
+      message(player, 'Сначала начни сопровождение разыскиваемого: /police escort <статик ID>.');
+      return;
+    }
+    if (!player.vehicle || player.seat !== -1 ||
+        suspect.vehicle !== player.vehicle || suspect.seat !== 0 ||
+        suspect.dimension !== 0 || !isNearPoliceStation(player.position)) {
+      message(player, 'Доставь задержанного в полицейском транспорте к участку.');
+      return;
+    }
+    if (typeof suspect.removeFromVehicle !== 'function' ||
+        typeof suspect.putIntoVehicle !== 'function') {
+      console.error('[RageRP police] RAGE:MP vehicle seat methods are unavailable.');
+      message(player, 'Сервер не поддерживает оформление задержания.');
+      return;
+    }
+
+    const escortVehicle = player.vehicle;
+    try {
+      suspect.removeFromVehicle();
+    } catch (error) {
+      console.error('[RageRP police] Could not remove a suspect from the escort vehicle:', error);
+      message(player, 'Не удалось высадить задержанного для оформления.');
+      return;
+    }
+    if (suspect.vehicle === escortVehicle) {
+      message(player, 'Задержанный остался в транспорте. Попробуй оформить задержание ещё раз.');
+      return;
+    }
+
+    const account = getAccount(suspect);
+    const previousWanted = Object.assign({}, wanted, {
+      remainingMs: policeManager.remainingMs(
+        'wanted',
+        suspectStaticId,
+        suspectCharacter,
+        now
+      )
+    });
+    const previousPosition = suspectCharacter.position;
+    const previousHotwiredVehicle = hotwiredVehicles.get(wanted.vehicleId);
+    const custody = policeManager.startCustody(
+      suspectStaticId,
+      suspectCharacter,
+      wanted.caseId,
+      now
+    );
+    if (custody.error) {
+      try {
+        suspect.putIntoVehicle(escortVehicle, 0);
+      } catch (error) {
+        policeEscorts.delete(suspectStaticId);
+        suspect.call('ragerp:police:restrained', [false]);
+        console.error('[RageRP police] Could not restore suspect after booking validation:', error);
+      }
+      message(player, 'Не удалось оформить задержание: активный розыск не найден.');
+      return;
+    }
+
+    suspectCharacter.position = Object.assign({}, Police.CUSTODY_POSITION);
+    try {
+      const vehicleInfo = lockStolenVehicleForOwner(wanted.vehicleId);
+      if (!vehicleInfo) saveAccounts();
+    } catch (error) {
+      policeManager.clearCustody(suspectStaticId, suspectCharacter);
+      suspectCharacter.policeWanted = previousWanted;
+      policeManager.resumeCharacter(suspectStaticId, suspectCharacter, Date.now());
+      suspectCharacter.position = previousPosition;
+      if (previousHotwiredVehicle) {
+        hotwiredVehicles.set(wanted.vehicleId, previousHotwiredVehicle);
+      }
+      try {
+        if (!suspect.vehicle) suspect.putIntoVehicle(escortVehicle, 0);
+      } catch (restoreError) {
+        policeEscorts.delete(suspectStaticId);
+        suspect.call('ragerp:police:restrained', [false]);
+        console.error('[RageRP police] Could not restore suspect to escort vehicle:', restoreError);
+      }
+      console.error('[RageRP police] Could not persist an arrest:', error);
+      message(player, 'Задержание отменено: не удалось сохранить данные.');
+      return;
+    }
+
+    policeEscorts.delete(suspectStaticId);
+    policeManager.resolveCall(wanted.caseId, now);
+    suspect.call('ragerp:police:restrained', [true]);
+    suspect.dimension = 0;
+    suspect.position = new mp.Vector3(
+      Police.CUSTODY_POSITION.x,
+      Police.CUSTODY_POSITION.y,
+      Police.CUSTODY_POSITION.z
+    );
+    suspect.freezePosition(true);
+    message(player, `Задержание оформлено. Срок: 5 минут; статик ID ${suspectStaticId}.`);
+    message(suspect, 'Ты помещён под стражу на 5 минут.');
+    console.info(`[RageRP police] ${officerStaticId} booked ${suspectStaticId} on case ${wanted.caseId}.`);
+    return;
+  }
+
+  message(player, 'Команды МВД: /police calls, /police respond <ID дела>, /police wanted, /police escort <статик ID>, /police arrest <статик ID>.');
 }
 
 function handleMchsCommand(player, args) {
@@ -2978,6 +3442,7 @@ function handleMchsIncidentInteraction(player, incidentId) {
   }
 
   const previousCash = character.cash;
+  const previousReputation = Reputation.scoreFor(character);
   const completed = mchsManager.completeIncident(incidentId, now);
   if (!completed) {
     mchsOperations.delete(player.id);
@@ -2987,10 +3452,15 @@ function handleMchsIncidentInteraction(player, incidentId) {
   }
 
   character.cash += mchsReward;
+  const reputationChange = Reputation.adjust(
+    character,
+    Reputation.MCHS_INCIDENT_REWARD
+  );
   try {
     saveAccounts();
   } catch (error) {
     character.cash = previousCash;
+    character.reputation = previousReputation;
     if (!mchsManager.restoreIncident(completed, now)) {
       console.error('[RageRP MCHS] Could not restore the incident after a failed reward save.');
     }
@@ -3001,7 +3471,10 @@ function handleMchsIncidentInteraction(player, incidentId) {
 
   mchsOperations.delete(player.id);
   updateHud(player);
-  message(player, `Пожар ликвидирован. Выплата: ${formatMoney(mchsReward)}.`);
+  const reputationNotice = reputationChange.applied > 0
+    ? ` Репутация: +${reputationChange.applied} (${reputationChange.current}/${Reputation.MAX_REPUTATION}).`
+    : ` Репутация: ${reputationChange.current}/${Reputation.MAX_REPUTATION}.`;
+  message(player, `Пожар ликвидирован. Выплата: ${formatMoney(mchsReward)}.${reputationNotice}`);
   notifyMchsMembers(`Вызов ${incidentId} закрыт сотрудником ${character.firstName}.`);
   broadcastMchsIncidentState();
 }
@@ -3257,7 +3730,153 @@ function sendStats(player, character) {
   message(player, `${character.firstName} ${character.lastName}, ${character.age} лет`);
   message(player, `Статик ID: ${account.staticId}`);
   message(player, `Фракция: ${character.faction || 'Без фракции'}; работа: ${character.job}`);
+  message(player, `Репутация: ${Reputation.scoreFor(character)}/${Reputation.MAX_REPUTATION}`);
   message(player, `Наличные: ${formatMoney(character.cash)}; банк: ${formatMoney(character.bank)}`);
+}
+
+function sendHousingState(player) {
+  const account = getAccount(player);
+  const session = housingSessions.get(player.id);
+  const lease = account && account.character
+    ? Housing.activeLease(account.character, Date.now())
+    : null;
+  player.call('ragerp:home:state', [JSON.stringify({
+    rentalPosition: Housing.RENTAL_POSITION,
+    inside: Boolean(session && player.dimension === session.dimension),
+    hasLease: Boolean(lease),
+    expiresAt: lease ? lease.expiresAt : null
+  })]);
+}
+
+function enterHousing(player) {
+  const character = requireCharacter(player);
+  if (!character) return false;
+  if (player.dimension !== 0 || player.vehicle ||
+      !Housing.isNear(player.position, Housing.RENTAL_POSITION, Housing.RENTAL_RADIUS)) {
+    message(player, 'Вход доступен пешком у точки аренды.');
+    return false;
+  }
+  const now = Date.now();
+  if (!Housing.activeLease(character, now)) {
+    message(player, 'Сначала арендуй жильё: /home rent у точки аренды.');
+    return false;
+  }
+
+  const dimension = Housing.DIMENSION_OFFSET + Number(player.id || 0);
+  const returnPosition = Object.assign({}, Housing.RENTAL_POSITION);
+  housingSessions.set(player.id, { player, dimension, returnPosition });
+  character.position = Object.assign({}, returnPosition);
+  player.dimension = dimension;
+  player.position = new mp.Vector3(
+    Housing.APARTMENT_POSITION.x,
+    Housing.APARTMENT_POSITION.y,
+    Housing.APARTMENT_POSITION.z
+  );
+  sendHousingState(player);
+  message(player, 'Ты вошёл в арендованную квартиру. Нажми E или введи /home exit, чтобы выйти.');
+  return true;
+}
+
+function exitHousing(player, notice) {
+  const session = housingSessions.get(player.id);
+  if (!session || player.dimension !== session.dimension) return false;
+  housingSessions.delete(player.id);
+  player.dimension = 0;
+  player.position = new mp.Vector3(
+    session.returnPosition.x,
+    session.returnPosition.y,
+    session.returnPosition.z
+  );
+  const account = getAccount(player);
+  if (account && account.character) {
+    account.character.position = Object.assign({}, session.returnPosition);
+  }
+  sendHousingState(player);
+  if (notice) message(player, notice);
+  return true;
+}
+
+function handleHousingInteraction(player) {
+  const session = housingSessions.get(player.id);
+  if (session) {
+    if (!exitHousing(player, 'Ты вышел из квартиры.')) {
+      message(player, 'Не удалось определить состояние выхода из квартиры.');
+    }
+    return;
+  }
+  if (player.dimension !== 0 || player.vehicle ||
+      !Housing.isNear(player.position, Housing.RENTAL_POSITION, Housing.RENTAL_RADIUS)) {
+    return;
+  }
+  enterHousing(player);
+}
+
+function handleHousingCommand(player, args) {
+  const character = requireCharacter(player);
+  if (!character) return;
+  const action = String(args[0] || '').toLowerCase();
+  const now = Date.now();
+
+  if (action === 'rent') {
+    if (player.dimension !== 0 || player.vehicle ||
+        !Housing.isNear(player.position, Housing.RENTAL_POSITION, Housing.RENTAL_RADIUS)) {
+      message(player, 'Арендовать или продлить жильё можно пешком у точки аренды.');
+      return;
+    }
+    if (!Number.isSafeInteger(character.cash) || character.cash < Housing.RENT_PRICE) {
+      message(player, `Для аренды нужно ${formatMoney(Housing.RENT_PRICE)} наличными.`);
+      return;
+    }
+
+    const previousCash = character.cash;
+    const previousHousing = character.housing
+      ? Object.assign({}, character.housing)
+      : null;
+    Housing.clearExpiredLease(character, now);
+    character.cash -= Housing.RENT_PRICE;
+    const lease = Housing.renewLease(character, now);
+    try {
+      saveAccounts();
+    } catch (error) {
+      character.cash = previousCash;
+      if (previousHousing) {
+        character.housing = previousHousing;
+      } else {
+        delete character.housing;
+      }
+      console.error('[RageRP housing] Could not save a rental payment:', error);
+      message(player, 'Аренда не оформлена: не удалось сохранить оплату.');
+      return;
+    }
+
+    updateHud(player);
+    sendHousingState(player);
+    message(
+      player,
+      `Аренда оформлена до ${new Date(lease.expiresAt).toLocaleString('ru-RU')}. Нажми E у точки, чтобы войти.`
+    );
+    return;
+  }
+
+  if (action === 'enter') {
+    enterHousing(player);
+    return;
+  }
+  if (action === 'exit') {
+    if (!exitHousing(player, 'Ты вышел из квартиры.')) {
+      message(player, 'Ты сейчас не находишься в арендованной квартире.');
+    }
+    return;
+  }
+
+  const lease = Housing.activeLease(character, now);
+  if (lease) {
+    message(player, `Аренда действует до ${new Date(lease.expiresAt).toLocaleString('ru-RU')}.`);
+    message(player, 'Нажми E у точки аренды, чтобы войти; /home rent продлевает аренду на 24 часа.');
+  } else {
+    message(player, `Жильё не арендовано. Цена — ${formatMoney(Housing.RENT_PRICE)} за 24 часа.`);
+    message(player, 'Подойди к точке аренды у места появления и введи /home rent.');
+  }
 }
 
 function createCharacter(player, firstNameValue, lastNameValue, ageValue, appearanceValue) {
@@ -3294,6 +3913,7 @@ function createCharacter(player, firstNameValue, lastNameValue, ageValue, appear
     organizationId: null,
     organizationRank: null,
     job: 'unemployed',
+    reputation: Reputation.START_REPUTATION,
     militaryTicket: null,
     inventory: Inventory.createEmptyInventory(),
     position: spawnPoint
@@ -3680,6 +4300,23 @@ function handleCommand(player, command) {
     return;
   }
 
+  if (name === 'rep') {
+    const character = requireCharacter(player);
+    if (character) {
+      message(
+        player,
+        `Репутация: ${Reputation.scoreFor(character)}/${Reputation.MAX_REPUTATION}.`
+      );
+      message(player, '+1 за завершённый вызов МЧС; −5 за подтверждённый угон. Репутацию нельзя купить.');
+    }
+    return;
+  }
+
+  if (name === 'home') {
+    handleHousingCommand(player, args);
+    return;
+  }
+
   if (name === 'bank') {
     const character = requireCharacter(player);
     if (character) {
@@ -3762,6 +4399,11 @@ function handleCommand(player, command) {
     return;
   }
 
+  if (name === 'police') {
+    handlePoliceCommand(player, args);
+    return;
+  }
+
   if (name === 'fires') {
     handleMchsFires(player);
     return;
@@ -3793,6 +4435,56 @@ function handleCommand(player, command) {
     message(player, 'Неизвестная команда. Используй /help.');
   }
 }
+
+setInterval(() => {
+  const now = Date.now();
+  const result = policeManager.tick(now);
+  let stateChanged = result.changed;
+  result.expiredWanted.forEach((staticId) => {
+    const target = findOnlinePlayerByStaticId(staticId);
+    if (target) {
+      message(target.player, 'Срок розыска истёк.');
+      notifyPoliceMembers(`Розыск игрока ${staticId} автоматически снят.`);
+    }
+  });
+  result.releasedFromCustody.forEach((staticId) => {
+    releasePoliceCustody(staticId);
+  });
+  for (const [playerId, session] of housingSessions) {
+    const player = session.player;
+    if (!mp.players.exists(player)) {
+      housingSessions.delete(playerId);
+      continue;
+    }
+    const account = getAccount(player);
+    const character = account && account.character;
+    if (Housing.activeLease(character, now)) continue;
+    Housing.clearExpiredLease(character, now);
+    if (!exitHousing(player, 'Срок аренды закончился. Ты вышел из квартиры.')) {
+      housingSessions.delete(playerId);
+      sendHousingState(player);
+      message(player, 'Срок аренды закончился.');
+    }
+    stateChanged = true;
+  }
+  mp.players.forEach((player) => {
+    const account = getAccount(player);
+    const character = account && account.character;
+    if (!Housing.clearExpiredLease(character, now)) return;
+    stateChanged = true;
+    if (!housingSessions.has(player.id)) {
+      sendHousingState(player);
+      message(player, 'Срок аренды жилья закончился.');
+    }
+  });
+  if (stateChanged) {
+    try {
+      saveAccounts();
+    } catch (error) {
+      console.error('[RageRP state] Could not save police or housing timers:', error);
+    }
+  }
+}, 1000);
 
 mp.events.add('playerJoin', (player) => {
   const account = getAccount(player);
@@ -3829,8 +4521,60 @@ mp.events.add('playerReady', async (player) => {
     return;
   }
 
+  const reputationChanged = Reputation.normalizeCharacter(character);
+  const expiredLease = Housing.clearExpiredLease(character, Date.now());
+  if (reputationChanged || expiredLease) {
+    try {
+      saveAccounts();
+    } catch (error) {
+      console.error('[RageRP character] Could not normalize housing/reputation data:', error);
+    }
+  }
+
   ensureStarterVehicle(account);
   spawnPlayer(player, character);
+  const staticId = ensureStaticId(account);
+  const resumedPoliceState = policeManager.resumeCharacter(
+    staticId,
+    character,
+    Date.now()
+  );
+  if (resumedPoliceState.changed) {
+    try {
+      saveAccounts();
+    } catch (error) {
+      console.error('[RageRP police] Could not normalize police state:', error);
+    }
+  }
+  if (character.policeCustody) {
+    character.position = Object.assign({}, Police.CUSTODY_POSITION);
+    player.position = new mp.Vector3(
+      Police.CUSTODY_POSITION.x,
+      Police.CUSTODY_POSITION.y,
+      Police.CUSTODY_POSITION.z
+    );
+    player.freezePosition(true);
+    player.call('ragerp:police:restrained', [true]);
+    message(
+      player,
+      `Ты продолжаешь отбывать срок: ${Math.ceil(policeManager.remainingMs(
+        'custody',
+        staticId,
+        character,
+        Date.now()
+      ) / 60000)} мин.`
+    );
+  } else if (character.policeWanted) {
+    message(
+      player,
+      `Ты находишься в розыске. Осталось ${Math.ceil(policeManager.remainingMs(
+        'wanted',
+        staticId,
+        character,
+        Date.now()
+      ) / 60000)} мин.`
+    );
+  }
   player.call('ragerp:hud:show', [JSON.stringify(hudStateFor(player))]);
   message(player, `С возвращением, ${character.firstName}. Используй /help.`);
   const unpaidFines = mchsManager.finesFor(ensureStaticId(account))
@@ -3860,8 +4604,13 @@ mp.events.add('ragerp:client:ui-ready', (player) => {
     return;
   }
 
+  sendHousingState(player);
   if (player.dimension !== 0) return;
   sendMchsIncidentState(player);
+  const staticId = ensureStaticId(account);
+  player.call('ragerp:police:restrained', [
+    Boolean(account.character.policeCustody || policeEscorts.has(staticId))
+  ]);
   player.call('ragerp:hud:show', [JSON.stringify(hudStateFor(player))]);
 });
 
@@ -4276,6 +5025,10 @@ mp.events.add('ragerp:mchs:interact', (player, incidentId) => {
   handleMchsIncidentInteraction(player, incidentId);
 });
 
+mp.events.add('ragerp:home:interact', (player) => {
+  handleHousingInteraction(player);
+});
+
 mp.events.add('ragerp:business:request-open', (player) => {
   openBusinessPanel(player);
 });
@@ -4644,6 +5397,20 @@ mp.events.add('ragerp:vehicle:toggle-engine', (player) => {
     return;
   }
 
+  const account = getAccount(player);
+  const staticId = account ? ensureStaticId(account) : null;
+  const stolenVehicleStart = Boolean(
+    !vehicle.engine &&
+    vehicleInfo &&
+    vehicleInfo.entity === vehicle &&
+    vehicle.dimension === 0 &&
+    hotwiredVehicles.get(vehicleInfo.vehicle.vehicleId) === vehicle &&
+    !VehicleAccess.hasKey(
+      vehicleInfo.vehicle,
+      vehicleInfo.ownerStaticId,
+      staticId
+    )
+  );
   const fuelRecord = vehicleFuelRecords.get(vehicle);
   if (!vehicle.engine && fuelRecord && fuelRecord.fuel <= 0) {
     message(player, 'Топливо закончилось. Заправь автомобиль на АЗС.');
@@ -4658,6 +5425,9 @@ mp.events.add('ragerp:vehicle:toggle-engine', (player) => {
     vehicleFuelDisplayStates.delete(player.id);
   }
   message(player, vehicle.engine ? 'Двигатель запущен.' : 'Двигатель заглушён.');
+  if (vehicle.engine && stolenVehicleStart) {
+    maybeSendPoliceTheftAlert('vehicle-started', player, vehicleInfo);
+  }
 });
 
 mp.events.add('playerEnterVehicle', (player, vehicle, seat) => {
@@ -5700,12 +6470,18 @@ mp.events.add('ragerp:admin:action', (player, payload) => {
 });
 
 mp.events.add('playerDeath', (player) => {
+  const account = getAccount(player);
+  if (account) cleanupPoliceEscortsForPlayer(ensureStaticId(account));
+  if (housingSessions.has(player.id)) {
+    exitHousing(player, 'Ты покинул квартиру после смерти.');
+  }
   if (!adminFlyingPlayers.delete(player.id)) return;
   player.call('ragerp:admin:fly', [false]);
 });
 
 mp.events.add('playerQuit', (player) => {
   const playtimeUpdated = checkpointPlayerPlaytime(player, Date.now());
+  let policeStateChanged = false;
   const adminTestVehicle = adminTestVehicles.get(player.id);
   if (adminTestVehicle && mp.vehicles.exists(adminTestVehicle)) {
     adminTestVehicle.destroy();
@@ -5717,16 +6493,28 @@ mp.events.add('playerQuit', (player) => {
   adminFlyingPlayers.delete(player.id);
   mchsOperations.delete(player.id);
   const account = getAccount(player);
+  if (account) {
+    const staticId = ensureStaticId(account);
+    if (account.character) {
+      policeStateChanged = policeManager.pauseCharacter(
+        staticId,
+        account.character,
+        Date.now()
+      ).changed;
+    }
+    cleanupPoliceEscortsForPlayer(staticId);
+    policeManager.releaseOfficer(staticId);
+  }
   if (account && account.character) {
     Admin.recordLog('auth_logs', 'player_disconnected', null,
       ensureStaticId(account), `Игрок отключился: ${player.name || 'Без имени'}.`);
   }
   openDealerships.delete(player.id);
-  if (playtimeUpdated) {
+  if (playtimeUpdated || policeStateChanged) {
     try {
       saveAccounts();
     } catch (error) {
-      console.error('[RageRP media] Could not save playtime on disconnect:', error);
+      console.error('[RageRP session] Could not save disconnect state:', error);
     }
   }
   const phoneCall = phoneCallByPlayer.get(player.id);
@@ -5765,7 +6553,10 @@ mp.events.add('playerQuit', (player) => {
   const theftAttempt = theftAttemptRegistry.getByPlayer(player.id);
   if (theftAttempt) cancelTheftAttempt(theftAttempt, null);
   broadcastHudOnlineCount(player.id);
-  if (!key) return;
+  if (!key) {
+    housingSessions.delete(player.id);
+    return;
+  }
 
   const starterVehicle = spawnedStarterVehicles.get(key);
   if (starterVehicle && mp.vehicles.exists(starterVehicle)) {
@@ -5787,6 +6578,7 @@ mp.events.add('playerQuit', (player) => {
 
   const accountFromKey = accounts[key];
   const character = accountFromKey && accountFromKey.character;
+  const housingSession = housingSessions.get(player.id);
   if (character) {
     try {
       const inventory = ensureCharacterInventory(character);
@@ -5797,14 +6589,18 @@ mp.events.add('playerQuit', (player) => {
       console.error('[RageRP inventory] Could not save weapon ammo on disconnect:', error);
     }
   }
-  if (character && isValidPosition(player.position)) {
+  const lastPosition = housingSession
+    ? housingSession.returnPosition
+    : player.position;
+  if (character && isValidPosition(lastPosition)) {
     character.position = {
-      x: player.position.x,
-      y: player.position.y,
-      z: player.position.z
+      x: lastPosition.x,
+      y: lastPosition.y,
+      z: lastPosition.z
     };
     saveAccounts();
   }
+  housingSessions.delete(player.id);
 
   let taxiCallsChanged = false;
   for (let index = taxiCalls.length - 1; index >= 0; index -= 1) {

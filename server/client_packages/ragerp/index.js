@@ -50,6 +50,10 @@ let dealershipBlip = null;
 let garageMarker = null;
 let garageBlip = null;
 const mchsIncidents = new Map();
+let housingState = null;
+let housingMarker = null;
+let housingBlip = null;
+let policeRestrained = false;
 let garageBrowser = null;
 let garageOpen = false;
 let garageBrowserReady = false;
@@ -1579,6 +1583,78 @@ function setMchsIncidentState(payload) {
   });
 }
 
+function setHousingState(payload) {
+  if (typeof payload !== 'string' || payload.length > 2000) {
+    console.error('[RageRP housing] Invalid housing state payload.');
+    return;
+  }
+  let state;
+  try {
+    state = JSON.parse(payload);
+  } catch (error) {
+    console.error('[RageRP housing] Could not parse housing state:', error);
+    return;
+  }
+  const position = state && state.rentalPosition;
+  if (!position ||
+      ![position.x, position.y, position.z].every((value) =>
+        Number.isFinite(Number(value))
+      ) ||
+      Math.abs(Number(position.x)) > 10000 ||
+      Math.abs(Number(position.y)) > 10000 ||
+      Math.abs(Number(position.z)) > 1000 ||
+      typeof state.inside !== 'boolean' ||
+      typeof state.hasLease !== 'boolean' ||
+      (state.expiresAt !== null && !Number.isSafeInteger(state.expiresAt))) {
+    console.error('[RageRP housing] Received invalid housing state.');
+    return;
+  }
+
+  const rentalPosition = {
+    x: Number(position.x),
+    y: Number(position.y),
+    z: Number(position.z)
+  };
+  housingState = {
+    rentalPosition,
+    inside: state.inside,
+    hasLease: state.hasLease,
+    expiresAt: state.expiresAt
+  };
+  if (!housingMarker) {
+    const worldPosition = new mp.Vector3(
+      rentalPosition.x,
+      rentalPosition.y,
+      rentalPosition.z
+    );
+    housingMarker = mp.markers.new(1, worldPosition, 1.2, {
+      bobUpAndDown: true,
+      color: [92, 178, 255, 190],
+      dimension: 0,
+      visible: true
+    });
+    housingBlip = mp.blips.new(40, worldPosition, {
+      color: 3,
+      dimension: 0,
+      name: 'Аренда жилья',
+      scale: 0.8,
+      shortRange: true
+    });
+  }
+}
+
+function isNearHousingRental(maxDistance) {
+  return Boolean(
+    housingState &&
+    mp.players.local &&
+    mp.players.local.dimension === 0 &&
+    distanceSquaredBetween(
+      mp.players.local.position,
+      housingState.rentalPosition
+    ) <= maxDistance * maxDistance
+  );
+}
+
 function nearestMchsIncident(maxDistance) {
   if (!mp.players.local || mp.players.local.dimension !== 0) return null;
   const localPosition = mp.players.local.position;
@@ -1938,6 +2014,11 @@ function dispatchClientKey(keyCode) {
     return;
   }
   if (isClientKeyBound('interaction', keyCode)) {
+    if (housingState &&
+        (housingState.inside || isNearHousingRental(8))) {
+      mp.events.callRemote('ragerp:home:interact');
+      return;
+    }
     const incident = nearestMchsIncident(8);
     if (incident) {
       mp.events.callRemote('ragerp:mchs:interact', incident.id);
@@ -2919,6 +3000,7 @@ mp.events.add('ragerp:inventory:action', (action, payload) => {
 mp.events.add('ragerp:dealership:location', setDealershipLocation);
 mp.events.add('ragerp:garage:location', setGarageLocation);
 mp.events.add('ragerp:mchs:incidents', setMchsIncidentState);
+mp.events.add('ragerp:home:state', setHousingState);
 mp.events.add('ragerp:business:locations', setBusinessLocations);
 
 mp.events.add('ragerp:business:open', (payload) => {
@@ -3041,6 +3123,12 @@ function setPhoneWaypoint(payload) {
 mp.events.add('ragerp:phone:set-waypoint', setPhoneWaypoint);
 mp.events.add('ragerp:phone:waypoint', setPhoneWaypoint);
 
+if (mp.game.streaming && typeof mp.game.streaming.requestIpl === 'function') {
+  mp.game.streaming.requestIpl('v_16_low');
+} else {
+  console.error('[RageRP housing] RAGE:MP IPL request API is unavailable.');
+}
+
 setTimeout(() => {
   ensureRadioBrowser();
   mp.events.callRemote('ragerp:client:ui-ready');
@@ -3049,6 +3137,9 @@ setTimeout(() => {
 mp.events.add('ragerp:radio:select', handleRadioSelection);
 mp.events.add('ragerp:radio:error', handleRadioError);
 mp.events.add('ragerp:emotes:select', handleEmoteSelection);
+mp.events.add('ragerp:police:restrained', (restrained) => {
+  policeRestrained = Boolean(restrained);
+});
 
 mp.events.add('render', () => {
   updateAdminFly();
@@ -3081,6 +3172,30 @@ mp.events.add('render', () => {
     mp.game.controls.disableControlAction(0, 24, true);
     mp.game.controls.disableControlAction(0, 25, true);
     mp.game.controls.disableControlAction(0, 37, true);
+  }
+  if (policeRestrained) {
+    [21, 22, 23, 24, 25, 30, 31, 32, 33, 34, 35, 37, 38, 44, 45, 46, 71, 72,
+      75, 140, 141, 142, 143, 257, 263].forEach((control) => {
+      mp.game.controls.disableControlAction(0, control, true);
+    });
+  }
+
+  if (!phoneOpen && !inventoryOpen && !dealershipOpen && !businessOpen &&
+      !playerInteractionOpen && !garageOpen && !settingsOpen && !factionsOpen &&
+      !adminOpen && !radioOpen && !registrationOpen && housingState &&
+      (housingState.inside || isNearHousingRental(10))) {
+    const prompt = housingState.inside
+      ? 'КВАРТИРА  ·  НАЖМИ E, ЧТОБЫ ВЫЙТИ'
+      : housingState.hasLease
+        ? 'ЖИЛЬЁ  ·  E — ВОЙТИ  ·  /home rent — ПРОДЛИТЬ'
+        : 'АРЕНДА ЖИЛЬЯ  ·  /home rent — 1 000 ₽';
+    mp.game.graphics.drawText(prompt, [0.5, 0.82], {
+      font: 4,
+      color: [92, 178, 255, 255],
+      scale: [0.36, 0.36],
+      outline: true,
+      centre: true
+    });
   }
 
   if (!phoneOpen && !inventoryOpen && !dealershipOpen && !businessOpen &&

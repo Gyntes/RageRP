@@ -4,7 +4,7 @@ module.exports = Object.freeze({
   breakChanceOnFailure: 0.25,
   policeAlert: Object.freeze({
     enabled: true,
-    stages: Object.freeze(['success']),
+    stages: Object.freeze(['attempt']),
     chance: 0.35
   })
 });
