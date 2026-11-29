@@ -1301,6 +1301,89 @@ button { color: inherit; }
   margin: 8px 0 0;
 }
 
+.bank-fines-panel {
+  margin: 8px 0 6px;
+  padding: 10px;
+  border: 1px solid rgba(63, 201, 157, .18);
+  border-radius: 12px;
+  background: rgba(10, 27, 21, .96);
+  box-shadow: 0 12px 25px rgba(0,0,0,.28);
+}
+
+.bank-fines-panel-heading,
+.bank-fine-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bank-fines-panel-heading {
+  color: #eef4ef;
+  font-size: 11px;
+}
+
+.bank-fines-panel-heading button {
+  width: 27px;
+  height: 27px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255,255,255,.07);
+  color: #abb9b1;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.bank-fines-list {
+  display: flex;
+  max-height: 220px;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+
+.bank-fine-card {
+  padding: 9px;
+  border: 1px solid rgba(255,255,255,.07);
+  border-radius: 8px;
+  background: rgba(255,255,255,.035);
+}
+
+.bank-fine-heading {
+  color: #eff7f1;
+  font-size: 10px;
+}
+
+.bank-fine-heading b {
+  color: #ffcc73;
+  white-space: nowrap;
+}
+
+.bank-fine-card p {
+  margin: 6px 0;
+  color: #d0dad3;
+  font-size: 9px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.bank-fine-card > span {
+  display: block;
+  color: #91a198;
+  font-size: 8px;
+  line-height: 1.4;
+}
+
+.bank-fine-card .button {
+  width: 100%;
+  min-height: 31px;
+  margin-top: 8px;
+  padding: 6px;
+  font-size: 9px;
+}
+
 @media (max-width: 760px) {
   .phone-shell { right: 10px; bottom: 10px; width: min(358px, calc(100vw - 20px)); min-width: 0; height: min(750px, calc(100vh - 20px)); min-height: 0; }
 }

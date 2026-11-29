@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Фракции</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="backdrop" id="factions-overlay">
+    <main class="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title">
+      <header class="topbar">
+        <div>
+          <div class="eyebrow">RAGERP · ОРГАНИЗАЦИИ</div>
+          <h1 id="panel-title">Планшет фракций</h1>
+          <div class="subtitle" id="player-name"></div>
+        </div>
+        <div class="header-actions">
+          <button class="icon-button" id="refresh-button" aria-label="Обновить">↻</button>
+          <button class="icon-button close-button" id="close-button" aria-label="Закрыть">×</button>
+        </div>
+      </header>
+
+      <div class="notice" id="notice" role="status"></div>
+      <section class="content" id="faction-content"></section>
+      <footer>Приглашения действуют 24 часа · Управление проверяется сервером</footer>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -58,6 +58,33 @@ const ITEM_DEFINITIONS = Object.freeze(Object.assign(Object.create(null), {
     weight: 0.2,
     maxStack: 5,
     icon: 'lockpick'
+  }),
+  business_water: Object.freeze({
+    id: 'business_water',
+    name: 'Бутылка воды',
+    description: 'Товар из магазина.',
+    type: 'goods',
+    weight: 0.5,
+    maxStack: 10,
+    icon: 'water'
+  }),
+  business_sandwich: Object.freeze({
+    id: 'business_sandwich',
+    name: 'Бутерброд',
+    description: 'Товар из магазина.',
+    type: 'goods',
+    weight: 0.5,
+    maxStack: 10,
+    icon: 'food'
+  }),
+  business_soda: Object.freeze({
+    id: 'business_soda',
+    name: 'Газировка',
+    description: 'Товар из магазина.',
+    type: 'goods',
+    weight: 0.5,
+    maxStack: 10,
+    icon: 'soda'
   })
 }));
 

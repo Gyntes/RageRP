@@ -12,7 +12,10 @@
     armour: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 4 4 2 4-2 4 3-2 13H6L4 7zM9 10h6M12 6v14"/></svg>',
     pistol: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h13l3 2-2 3h-5l-1 6H8l1-6H5zM16 8V5h4v3M5 10h8"/></svg>',
     carbine: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9h12l2-2h3v2h3v3h-6l-2 2H8l-1 3H4l1-4-3-1zM18 7V5h2v2"/></svg>',
-    lockpick: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 15 9m-3-3 6 6m-2-9 5 5-3 3-5-5zM4 20l-1 1"/></svg>'
+    lockpick: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 15 9m-3-3 6 6m-2-9 5 5-3 3-5-5zM4 20l-1 1"/></svg>',
+    water: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3l2 2v12H7V8l2-2zM9 10h6M10 13h4"/></svg>',
+    food: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 8 16-2v4L4 12zM5 13l14-2v3L6 17zM7 18h10"/></svg>',
+    soda: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3l2 2-1 13H8L7 8l2-2zM9 11h6M10 15h4"/></svg>'
   };
   let state = null;
   let selectedSlot = null;

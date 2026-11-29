@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Бизнес | Tula RP</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="business-screen">
+    <section class="business-panel" role="dialog" aria-modal="true" aria-labelledby="business-name">
+      <header class="business-header">
+        <div>
+          <p class="eyebrow">TULA ROLEPLAY · ГОРОДСКАЯ ТОРГОВЛЯ</p>
+          <h1 id="business-name">Бизнес</h1>
+          <p id="business-subtitle" class="subtitle"></p>
+        </div>
+        <button id="close-business" class="close-button" type="button" aria-label="Закрыть">×</button>
+      </header>
+      <div id="business-notice" class="notice" role="status" aria-live="polite"></div>
+      <div class="business-content">
+        <section id="business-summary" class="summary-card"></section>
+        <section id="business-finance" class="section" hidden></section>
+        <section class="section">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">ТОВАРЫ</p>
+              <h2>Ассортимент магазина</h2>
+            </div>
+          </div>
+          <div id="business-products" class="product-list"></div>
+        </section>
+        <section id="business-statistics" class="section" hidden></section>
+      </div>
+      <footer class="business-footer">
+        <span>Транзакции проверяются сервером</span>
+        <span>Закрыть: <kbd>ESC</kbd></span>
+      </footer>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -68,8 +68,35 @@
 
   function roleLabel(data) {
     if (data.job === 'courier') return 'Курьер';
-    if (data.faction === 'Mechanic') return 'Механик';
-    if (data.faction === 'Civilian') return 'Гражданин';
+    const factionLabels = {
+      civilian: 'Гражданский',
+      Civilian: 'Гражданин',
+      'Гражданский': 'Гражданский',
+      police: 'МВД',
+      Police: 'МВД',
+      'МВД': 'МВД',
+      gibdd: 'ГИБДД',
+      'ГИБДД': 'ГИБДД',
+      fsb: 'ФСБ',
+      'ФСБ': 'ФСБ',
+      fsin: 'ФСИН',
+      'ФСИН': 'ФСИН',
+      mchs: 'МЧС',
+      'МЧС': 'МЧС',
+      medical: 'Минздрав',
+      Medical: 'Минздрав',
+      'Минздрав': 'Минздрав',
+      government: 'Правительство',
+      Government: 'Правительство',
+      'Правительство': 'Правительство',
+      army: 'Армия',
+      'Армия': 'Армия',
+      mechanic: 'Механики',
+      Mechanic: 'Механики',
+      'Механики': 'Механики',
+      'Без фракции': 'Без фракции'
+    };
+    if (factionLabels[data.faction]) return factionLabels[data.faction];
     return String(data.faction || 'Гражданин');
   }
 

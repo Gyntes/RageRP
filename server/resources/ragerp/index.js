@@ -14,6 +14,9 @@ const VehicleAccess = require('./vehicle-access');
 const VehicleTheftConfig = require('./vehicle-theft.config');
 const PersonalVehicles = require('./personal-vehicles');
 const AdminTestVehicles = require('./admin-test-vehicles');
+const Factions = require('./factions');
+const Mchs = require('./mchs');
+const Businesses = require('./businesses');
 
 const dataDirectory = path.join(__dirname, 'data');
 const accountsFile = path.join(dataDirectory, 'accounts.json');
@@ -23,14 +26,22 @@ const previewUpdates = new Map();
 const previewGenders = new Map();
 const rotationUpdates = new Map();
 const openPhones = new Set();
+const openFactionPanels = new Set();
 const openInventories = new Set();
 const openDealerships = new Set();
 const openGarages = new Set();
+const openBusinesses = new Set();
+const openBusinessIds = new Map();
+const businessActionCooldowns = new Map();
 const inventoryActionCooldowns = new Map();
 const phoneMessageCooldowns = new Map();
+const factionActionCooldowns = new Map();
 const phoneAdCooldowns = new Map();
 const taxiRequestCooldowns = new Map();
 const vehicleCallCooldowns = new Map();
+const mchsCallCooldowns = new Map();
+const mchsInspectionCooldowns = new Map();
+const mchsOperations = new Map();
 const vehiclePassportShareRequests = new Map();
 const vehiclePassportShareCooldowns = new Map();
 const phoneCallCooldowns = new Map();
@@ -77,12 +88,13 @@ const registrationPoint = { x: 402.8664, y: -996.4108, z: -99.0 };
 const registrationDimensionOffset = 100000;
 const workPay = 500;
 const workCooldownMs = 60 * 1000;
+const mchsCallCooldownMs = 2 * 60 * 1000;
+const mchsInspectionCooldownMs = 60 * 1000;
+const mchsOperationDurationMs = 30 * 1000;
+const mchsOperationRadius = 8;
+const mchsReward = 1500;
 const allowedGenders = new Set(['male', 'female']);
 const validRussianName = /^[А-ЯЁа-яё]{2,20}$/;
-const allowedFactions = new Map([
-  ['civilian', 'Civilian'],
-  ['mechanic', 'Mechanic']
-]);
 const justiceAdminStaticIds = new Set(
   String(process.env.RAGERP_JUSTICE_ADMIN_IDS || '')
     .split(',')
@@ -132,6 +144,19 @@ function saveAccounts() {
   fs.writeFileSync(temporaryFile, JSON.stringify(accounts, null, 2), 'utf8');
   fs.renameSync(temporaryFile, accountsFile);
 }
+
+const factionManager = new Factions.FactionManager({
+  filePath: path.join(dataDirectory, 'factions.json'),
+  accounts,
+  saveAccounts
+});
+const mchsManager = new Mchs.MchsManager({
+  reportFilePath: path.join(dataDirectory, 'mchs-reports.json')
+});
+const businessManager = new Businesses.BusinessManager({
+  filePath: path.join(dataDirectory, 'businesses.json'),
+  saveAccounts
+});
 
 function backupAccountsBeforeVehicleMigration() {
   if (vehicleMigrationBackupCreated || !fs.existsSync(accountsFile)) return;
@@ -1520,7 +1545,9 @@ function closeVehicleTrunk(player) {
 function openVehicleTrunk(player, vehicle) {
   if (!characterFor(player) || player.dimension !== 0 || player.vehicle ||
       openPhones.has(player.id) || openInventories.has(player.id) ||
-      openDealerships.has(player.id) || hudNotifications.has(player.id)) {
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id) ||
+      hudNotifications.has(player.id)) {
     message(player, 'Багажник сейчас недоступен.');
     return;
   }
@@ -1675,7 +1702,9 @@ function completeTheftAttempt(attempt) {
 function startTheftAttempt(player, vehicle) {
   if (!characterFor(player) || player.dimension !== 0 || player.vehicle ||
       openPhones.has(player.id) || openInventories.has(player.id) ||
-      openDealerships.has(player.id) || hudNotifications.has(player.id)) return;
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id) ||
+      hudNotifications.has(player.id)) return;
 
   const vehicleInfo = starterVehicleForEntity(vehicle);
   if (!vehicleInfo || !playerNearVehicle(player, vehicle, 3.5)) {
@@ -1784,7 +1813,7 @@ function onlineAdminPlayers() {
         : String(player.name || 'Без имени'),
       faction: character && character.faction
         ? String(character.faction)
-        : 'Civilian',
+        : 'Без фракции',
       x: Number(player.position.x),
       y: Number(player.position.y),
       z: Number(player.position.z)
@@ -1848,14 +1877,16 @@ function phoneStateFor(player) {
   const account = getAccount(player);
   ensureStarterVehicle(account);
   if (!Array.isArray(account.messages)) account.messages = [];
+  const staticId = ensureStaticId(account);
   const starterVehicle = starterVehicleState(player);
   const ownedVehicles = purchasedVehicleStatesFor(player);
   const passportRequest = vehiclePassportShareRequests.get(player.id);
   return {
-    staticId: account.staticId,
+    staticId,
     name: `${account.character.firstName} ${account.character.lastName}`,
     cash: Number(account.character.cash) || 0,
     bank: Number(account.character.bank) || 0,
+    fines: mchsManager.finesFor(staticId),
     online: onlinePhonePlayers().map((person) => ({
       staticId: person.staticId,
       name: person.name,
@@ -2440,15 +2471,704 @@ function showHelp(player) {
   message(player, '/register <Имя> <Фамилия> <возраст> [male|female] — резервное создание персонажа');
   message(player, '/stats, /bank, /deposit <сумма>, /withdraw <сумма>');
   message(player, 'Инвентарь: I; быстрые слоты: 1–4. Предметы выдаются разрешённым администраторам через /inventorygive.');
-  message(player, '/job [courier|unemployed], /work, /faction, /joinfaction <civilian|mechanic>, /me <текст>');
+  message(player, '/job [courier|unemployed], /work, /faction, /me <текст>');
+  message(player, 'МЧС: /call 101 — сообщить о пожаре; /fires — активные вызовы; /mchs inspect safe [описание] или violation <штраф> [описание]; /mchs reports.');
+  message(player, 'Фракции: /faction invite <faction|org> <статик ID>, /faction accept|decline <ID>, /faction leave <faction|org>.');
+  if (adminIsAuthorized(player)) {
+    message(player, '/factionadmin createorg <статик ID лидера> <название> или /factionadmin setrank <faction|org> <ID группы> <статик ID> <ранг; для настраиваемых фракций — ID звания из планшета>.');
+  }
   message(player, '/conviction <статик ID> <месяцев> <причина> — добавить приговор (для разрешённых ID)');
   message(player, 'Телефон: стрелка вверх или Tab. Доступны SMS, банк, GPS, такси и объявления.');
   message(player, 'Автомобиль: наведи камеру на машину и нажми E. Управляй ключами в приложении «Моя машина».');
   message(player, 'Автосалон: нажми E у отметки в городе, чтобы посмотреть каталог машин.');
+  message(player, 'Бизнесы: нажми E у маркера или введи /business; администратор создаёт точки через /businessadmin create <цена> <название>.');
   message(player, 'Машина: двигатель 2, замок L, радио Q; поворотники [ ] и аварийка \\. Заправка — E у АЗС.');
   message(player,
     `Администраторам: /veh <${AdminTestVehicles.getSupportedModelIds(Dealership.VEHICLES).join('|')}> — тестовый автомобиль; /fly — полёт.`);
   message(player, 'Тестовая карта: /maptest — перейти к пилоту Тулы. HUD: /hudtest — проверить уведомление.');
+}
+
+function sendBusinessUiEvent(player, event, args) {
+  try {
+    player.call(event, args);
+    return true;
+  } catch (error) {
+    console.error(`[RageRP businesses] Could not send "${event}" to player:`, error);
+    return false;
+  }
+}
+
+function sendBusinessLocations(player) {
+  sendBusinessUiEvent(
+    player,
+    'ragerp:business:locations',
+    [JSON.stringify(businessManager.publicLocations())]
+  );
+}
+
+function refreshBusinessLocations() {
+  mp.players.forEach((player) => {
+    if (player.dimension !== 0 || !characterFor(player)) return;
+    try {
+      sendBusinessLocations(player);
+    } catch (error) {
+      console.error('[RageRP businesses] Could not update business locations:', error);
+    }
+  });
+}
+
+function openBusinessPanel(player) {
+  const character = characterFor(player);
+  if (!character || player.dimension !== 0) {
+    message(player, 'Бизнесы доступны только персонажу в основном измерении.');
+    return false;
+  }
+  if (player.vehicle) {
+    message(player, 'Выйди из автомобиля, чтобы взаимодействовать с бизнесом.');
+    return false;
+  }
+  if (openPhones.has(player.id) || openInventories.has(player.id) ||
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openGarages.has(player.id) || hudNotifications.has(player.id)) {
+    message(player, 'Сначала закрой другое окно.');
+    return false;
+  }
+
+  const business = businessManager.nearestBusiness(
+    player.position,
+    Businesses.INTERACTION_RADIUS
+  );
+  if (!business) {
+    message(player, 'Рядом нет точки бизнеса.');
+    return false;
+  }
+
+  const account = getAccount(player);
+  const state = businessManager.stateFor(
+    business.id,
+    ensureStaticId(account),
+    character
+  );
+  if (!state) {
+    message(player, 'Не удалось загрузить данные бизнеса.');
+    return false;
+  }
+
+  openBusinesses.add(player.id);
+  openBusinessIds.set(player.id, business.id);
+  if (!sendBusinessUiEvent(player, 'ragerp:business:open', [JSON.stringify(state)])) {
+    openBusinesses.delete(player.id);
+    openBusinessIds.delete(player.id);
+    message(player, 'Не удалось открыть интерфейс бизнеса.');
+    return false;
+  }
+  return true;
+}
+
+function businessActionMessage(error) {
+  const messages = {
+    'already-owned': 'Этот бизнес уже куплен.',
+    'business-not-found': 'Бизнес не найден.',
+    'business-limit': 'Достигнут лимит бизнесов.',
+    'owner-limit': `Можно владеть не более чем ${Businesses.MAX_OWNED_BUSINESSES} бизнесом.`,
+    'insufficient-funds': 'Недостаточно средств на выбранном счёте.',
+    'insufficient-business-funds': 'На счёте бизнеса недостаточно средств.',
+    'not-owner': 'Управлять бизнесом может только владелец.',
+    'invalid-price': 'Укажи корректную цену.',
+    'invalid-quantity': 'Укажи корректное количество.',
+    'invalid-product': 'Товар не найден.',
+    'out-of-stock': 'Этого товара нет в наличии.',
+    'stock-limit': 'На складе уже недостаточно места.',
+    'invalid-payment-method': 'Выбери наличные или банковский счёт.',
+    'invalid-request': 'Некорректная операция.',
+    'invalid-balance': 'Не удалось проверить баланс.',
+    'inventory-full': 'В инвентаре недостаточно места.',
+    'no-space': 'В инвентаре недостаточно свободных слотов.',
+    'too-heavy': 'Покупка превысит допустимый вес инвентаря.'
+  };
+  return messages[error] || 'Операцию выполнить не удалось.';
+}
+
+function handleBusinessAdminCommand(player, args) {
+  if (!requireCharacter(player)) return;
+  if (!adminIsAuthorized(player)) {
+    message(player, 'Доступ к управлению бизнесами запрещён.');
+    return;
+  }
+
+  if (String(args[0] || '').toLowerCase() !== 'create') {
+    message(player, 'Использование: /businessadmin create <цена> <название>.');
+    return;
+  }
+
+  const purchasePrice = /^\d+$/.test(String(args[1] || ''))
+    ? Number(args[1])
+    : NaN;
+  const name = args.slice(2).join(' ').trim();
+  if (player.dimension !== 0 || player.vehicle || !Number.isSafeInteger(purchasePrice) ||
+      purchasePrice < 1 || purchasePrice > Businesses.MAX_BUSINESS_PRICE ||
+      name.length < 2) {
+    message(player, `Использование: /businessadmin create <цена 1–${Businesses.MAX_BUSINESS_PRICE}> <название>.`);
+    return;
+  }
+
+  try {
+    const result = businessManager.createBusiness(
+      name,
+      player.position,
+      purchasePrice,
+      factionStaticId(player)
+    );
+    if (result.error) {
+      const errorMessages = {
+        'invalid-name': 'Название должно содержать от 2 до 48 символов.',
+        'invalid-position': 'Не удалось определить точку создания.',
+        'invalid-price': 'Указана некорректная цена.',
+        'location-occupied': 'Слишком близко уже создан другой бизнес.',
+        'business-limit': 'Достигнут максимальный лимит точек бизнеса.'
+      };
+      message(player, errorMessages[result.error] || 'Не удалось создать бизнес.');
+      return;
+    }
+
+    refreshBusinessLocations();
+    message(player, `Бизнес «${result.business.name}» создан (${result.business.id}), цена покупки ${formatMoney(purchasePrice)}.`);
+  } catch (error) {
+    console.error('[RageRP businesses] Could not create a business:', error);
+    message(player, 'Не удалось сохранить бизнес.');
+  }
+}
+
+function factionScope(value) {
+  const scope = String(value || '').toLowerCase();
+  if (scope === 'faction') return 'faction';
+  if (scope === 'org' || scope === 'organization') return 'organization';
+  return null;
+}
+
+function factionStaticId(player) {
+  const account = getAccount(player);
+  return account ? ensureStaticId(account) : null;
+}
+
+function notifyFactionPlayer(player, text) {
+  if (openFactionPanels.has(player.id)) {
+    player.call('ragerp:factions:notice', [text]);
+  } else {
+    message(player, text);
+  }
+}
+
+function sendFactionPanelState(player, eventName) {
+  if (!player || !characterFor(player)) return;
+  const state = factionManager.snapshot(factionStaticId(player));
+  if (state) {
+    state.canEditFactionRanks = adminIsAuthorized(player);
+    player.call(eventName || 'ragerp:factions:update', [JSON.stringify(state)]);
+  }
+}
+
+function refreshOpenFactionPanels() {
+  mp.players.forEach((player) => {
+    if (openFactionPanels.has(player.id)) sendFactionPanelState(player);
+  });
+}
+
+function updateOnlineFactionMember(staticId) {
+  const online = findOnlinePlayerByStaticId(staticId);
+  if (online) updateHud(online.player);
+}
+
+function notifyOnlineFactionMember(staticId, text) {
+  const online = findOnlinePlayerByStaticId(staticId);
+  if (online) notifyFactionPlayer(online.player, text);
+}
+
+function factionEntityForCharacter(character, scope) {
+  return factionManager.membership(character, scope);
+}
+
+function isMchsMember(player) {
+  const character = characterFor(player);
+  const membership = character
+    ? factionManager.membership(character, 'faction')
+    : null;
+  return Boolean(membership && membership.id === 'mchs');
+}
+
+function sendMchsIncidentState(player) {
+  if (!player || !characterFor(player)) return;
+  const incidents = isMchsMember(player)
+    ? mchsManager.activeIncidentsAt(Date.now())
+    : [];
+  player.call('ragerp:mchs:incidents', [JSON.stringify(incidents)]);
+}
+
+function broadcastMchsIncidentState() {
+  mp.players.forEach((player) => {
+    if (isMchsMember(player)) sendMchsIncidentState(player);
+  });
+}
+
+function notifyMchsMembers(text) {
+  mp.players.forEach((player) => {
+    if (isMchsMember(player)) message(player, text);
+  });
+}
+
+function formatMchsPosition(position) {
+  return `${Math.round(position.x)}, ${Math.round(position.y)}`;
+}
+
+function handleMchsCall(player, args) {
+  if (String(args[0] || '') !== '101') {
+    message(player, 'Использование: /call 101 — сообщить о пожаре.');
+    return;
+  }
+  if (!requireCharacter(player)) return;
+  if (player.dimension !== 0 || !Mchs.isValidPosition(player.position)) {
+    message(player, 'Вызов пожарных доступен только в игровом мире.');
+    return;
+  }
+
+  const account = getAccount(player);
+  const staticId = ensureStaticId(account);
+  const now = Date.now();
+  const remaining = mchsCallCooldownMs -
+    (now - (mchsCallCooldowns.get(staticId) || 0));
+  if (remaining > 0) {
+    message(player, `Повторный вызов доступен через ${Math.ceil(remaining / 1000)} сек.`);
+    return;
+  }
+
+  const incident = mchsManager.createIncident({
+    source: 'citizen_call',
+    callerStaticId: staticId,
+    position: player.position
+  }, now);
+  if (!incident) {
+    message(player, 'Сейчас диспетчерская не может принять этот вызов. Попробуй позже.');
+    return;
+  }
+
+  mchsCallCooldowns.set(staticId, now);
+  message(player, 'Сообщение о пожаре передано диспетчеру МЧС.');
+  notifyMchsMembers(
+    `Вызов 101: предполагаемый пожар, координаты ${formatMchsPosition(incident.position)}.`
+  );
+  broadcastMchsIncidentState();
+}
+
+function handleMchsFires(player) {
+  if (!requireCharacter(player)) return;
+  if (!isMchsMember(player)) {
+    message(player, 'Команда доступна только сотрудникам МЧС.');
+    return;
+  }
+
+  const incidents = mchsManager.activeIncidentsAt(Date.now());
+  if (!incidents.length) {
+    message(player, 'Активных вызовов нет.');
+    return;
+  }
+
+  incidents.forEach((incident, index) => {
+    const location = incident.siteName || 'точка вызова';
+    message(
+      player,
+      `${index + 1}. ${location} · ${formatMchsPosition(incident.position)} · ID ${incident.id}`
+    );
+  });
+}
+
+function handleMchsCommand(player, args) {
+  if (!requireCharacter(player)) return;
+  if (!isMchsMember(player)) {
+    message(player, 'Команда доступна только сотрудникам МЧС.');
+    return;
+  }
+
+  const action = String(args[0] || '').toLowerCase();
+  if (action === 'reports') {
+    const reports = mchsManager.latestReports(5);
+    if (!reports.length) {
+      message(player, 'Сохранённых рапортов о пожарной безопасности пока нет.');
+      return;
+    }
+    reports.forEach((report) => {
+      const result = report.result === 'safe' ? 'нарушений нет' : 'выявлены нарушения';
+      const note = report.note ? `; ${report.note.slice(0, 120)}` : '';
+      const fine = report.fineAmount
+        ? `; штраф ${formatMoney(report.fineAmount)} (${report.fineStatus === 'paid' ? 'оплачен' : 'не оплачен'})`
+        : '';
+      const owner = report.businessOwnerStaticId
+        ? `; владелец ${report.businessOwnerName} (${report.businessOwnerStaticId})`
+        : '';
+      message(
+        player,
+        `${report.siteName}: ${result}${note}${owner}${fine}; ${report.inspectorName} (${report.inspectorStaticId}), ${report.createdAt}.`
+      );
+    });
+    return;
+  }
+
+  if (action !== 'inspect') {
+    message(player, 'Использование: /mchs inspect safe [описание] или /mchs inspect violation <штраф 1 000–50 000> [описание]; /mchs reports.');
+    return;
+  }
+
+  const result = String(args[1] || '').toLowerCase();
+  if (!['safe', 'violation'].includes(result)) {
+    message(player, 'Укажи результат: /mchs inspect safe [описание] или /mchs inspect violation <штраф 1 000–50 000> [описание].');
+    return;
+  }
+  if (player.dimension !== 0 || !Mchs.isValidPosition(player.position)) {
+    message(player, 'Проверку можно оформить только в игровом мире.');
+    return;
+  }
+
+  const business = businessManager.nearestBusiness(
+    player.position,
+    Mchs.INSPECTION_RADIUS_METERS
+  );
+  const site = business ? null : mchsManager.nearestInspectionSite(
+    player.position,
+    Mchs.INSPECTION_RADIUS_METERS
+  );
+  if (!business && !site) {
+    message(player, 'Подойди к бизнесу или отмеченной АЗС, чтобы оформить проверку пожарной безопасности.');
+    return;
+  }
+
+  let fineAmount = null;
+  let noteArguments = args.slice(2);
+  if (result === 'violation' && business && business.ownerStaticId) {
+    fineAmount = /^\d+$/.test(String(args[2] || '')) ? Number(args[2]) : NaN;
+    if (!Number.isSafeInteger(fineAmount) ||
+        fineAmount < Mchs.MIN_FINE_AMOUNT || fineAmount > Mchs.MAX_FINE_AMOUNT) {
+      message(
+        player,
+        `Укажи штраф от ${formatMoney(Mchs.MIN_FINE_AMOUNT)} до ${formatMoney(Mchs.MAX_FINE_AMOUNT)} перед описанием.`
+      );
+      return;
+    }
+    noteArguments = args.slice(3);
+  }
+
+  const note = noteArguments.join(' ').trim();
+  if (note.length > 240) {
+    message(player, 'Описание рапорта не должно превышать 240 символов.');
+    return;
+  }
+
+  const staticId = factionStaticId(player);
+  const targetId = business ? business.id : site.id;
+  const cooldownKey = `${staticId}:${targetId}`;
+  const now = Date.now();
+  const remaining = mchsInspectionCooldownMs -
+    (now - (mchsInspectionCooldowns.get(cooldownKey) || 0));
+  if (remaining > 0) {
+    message(player, `Повторная проверка этой точки доступна через ${Math.ceil(remaining / 1000)} сек.`);
+    return;
+  }
+
+  const character = characterFor(player);
+  let report;
+  try {
+    report = mchsManager.recordInspection({
+      inspectorStaticId: staticId,
+      inspectorName: `${character.firstName} ${character.lastName}`,
+      siteId: business ? null : site.id,
+      businessId: business ? business.id : null,
+      businessName: business ? business.name : null,
+      businessOwnerStaticId: business ? business.ownerStaticId : null,
+      businessOwnerName: business ? business.ownerName : null,
+      result,
+      note,
+      fineAmount
+    }, now);
+  } catch (error) {
+    console.error('[RageRP MCHS] Could not save inspection report:', error);
+    message(player, 'Не удалось сохранить рапорт. Проверь журнал сервера и попробуй позже.');
+    return;
+  }
+  if (!report) {
+    message(player, 'Не удалось оформить рапорт: проверь результат и данные персонажа.');
+    return;
+  }
+
+  mchsInspectionCooldowns.set(cooldownKey, now);
+  if (report.fineAmount) {
+    const notice = `МЧС выписало штраф ${formatMoney(report.fineAmount)} по бизнесу «${report.businessName}». Оплатить можно в приложении банка → «Штрафы».`;
+    const owner = accountByStaticId(report.businessOwnerStaticId);
+    const ownerPlayer = owner ? playerByAccountKey(owner.key) : null;
+    if (ownerPlayer && characterFor(ownerPlayer)) {
+      message(ownerPlayer, notice);
+      updatePhone(ownerPlayer, {
+        fines: mchsManager.finesFor(report.businessOwnerStaticId),
+        notice
+      });
+    }
+    message(
+      player,
+      `Рапорт сохранён: ${report.businessName}. Владельцу ${report.businessOwnerName} (${report.businessOwnerStaticId}) выписан штраф ${formatMoney(report.fineAmount)}.`
+    );
+    return;
+  }
+
+  if (result === 'safe') {
+    message(player, `Рапорт сохранён: ${report.siteName}, нарушений не выявлено.`);
+  } else if (business && !business.ownerStaticId) {
+    message(player, `Рапорт сохранён: ${business.name}. У бизнеса пока нет владельца, штраф не выписан.`);
+  } else if (business) {
+    message(player, `Рапорт сохранён: ${business.name}.`);
+  } else {
+    message(player, `Рапорт сохранён: ${site.name}; проверка не привязана к бизнесу, штраф не выписан.`);
+  }
+}
+
+function handleMchsIncidentInteraction(player, incidentId) {
+  if (!requireCharacter(player)) return;
+  if (!isMchsMember(player)) {
+    message(player, 'Тушить пожар могут только сотрудники МЧС.');
+    return;
+  }
+  if (typeof incidentId !== 'string' || !/^[a-f0-9]{24}$/i.test(incidentId)) {
+    message(player, 'Некорректный ID вызова.');
+    return;
+  }
+  if (player.dimension !== 0 || player.vehicle || !Mchs.isValidPosition(player.position)) {
+    message(player, 'Для работы на вызове выйди из автомобиля и перейди в игровой мир.');
+    return;
+  }
+
+  const now = Date.now();
+  const incident = mchsManager.getIncident(incidentId, now);
+  if (!incident) {
+    mchsOperations.delete(player.id);
+    message(player, 'Этот вызов уже закрыт или истёк.');
+    broadcastMchsIncidentState();
+    return;
+  }
+  if (Mchs.distanceSquared(player.position, incident.position) >
+      mchsOperationRadius * mchsOperationRadius) {
+    message(player, 'Подойди ближе к месту вызова.');
+    return;
+  }
+
+  const operation = mchsOperations.get(player.id);
+  if (!operation || operation.incidentId !== incidentId ||
+      now - operation.startedAt > 5 * 60 * 1000) {
+    mchsOperations.set(player.id, { incidentId, startedAt: now });
+    message(player, 'Тушение начато. Оставайся у места вызова и нажми E ещё раз через 30 секунд.');
+    return;
+  }
+
+  const remaining = mchsOperationDurationMs - (now - operation.startedAt);
+  if (remaining > 0) {
+    message(player, `Тушение продолжается. Осталось около ${Math.ceil(remaining / 1000)} сек.`);
+    return;
+  }
+
+  const character = characterFor(player);
+  if (!Number.isSafeInteger(character.cash) || character.cash < 0 ||
+      !Number.isSafeInteger(character.cash + mchsReward)) {
+    message(player, 'Не удалось проверить баланс выплаты. Сообщи администратору.');
+    return;
+  }
+
+  const previousCash = character.cash;
+  const completed = mchsManager.completeIncident(incidentId, now);
+  if (!completed) {
+    mchsOperations.delete(player.id);
+    message(player, 'Этот вызов уже закрыт или истёк.');
+    broadcastMchsIncidentState();
+    return;
+  }
+
+  character.cash += mchsReward;
+  try {
+    saveAccounts();
+  } catch (error) {
+    character.cash = previousCash;
+    if (!mchsManager.restoreIncident(completed, now)) {
+      console.error('[RageRP MCHS] Could not restore the incident after a failed reward save.');
+    }
+    console.error('[RageRP MCHS] Could not save fire response reward:', error);
+    message(player, 'Выплату не удалось сохранить; вызов оставлен активным.');
+    return;
+  }
+
+  mchsOperations.delete(player.id);
+  updateHud(player);
+  message(player, `Пожар ликвидирован. Выплата: ${formatMoney(mchsReward)}.`);
+  notifyMchsMembers(`Вызов ${incidentId} закрыт сотрудником ${character.firstName}.`);
+  broadcastMchsIncidentState();
+}
+
+function openFactionPanel(player) {
+  const character = requireCharacter(player);
+  if (!character) return;
+  if (player.dimension !== 0 || openPhones.has(player.id) ||
+      openInventories.has(player.id) || openDealerships.has(player.id) ||
+      openGarages.has(player.id) || openBusinesses.has(player.id)) {
+    message(player, 'Планшет фракций сейчас недоступен.');
+    return;
+  }
+
+  const state = factionManager.snapshot(factionStaticId(player));
+  if (!state) {
+    message(player, 'Не удалось загрузить данные фракции.');
+    return;
+  }
+  state.canEditFactionRanks = adminIsAuthorized(player);
+  openFactionPanels.add(player.id);
+  player.call('ragerp:factions:open', [JSON.stringify(state)]);
+}
+
+function handleFactionCommand(player, args) {
+  const character = requireCharacter(player);
+  if (!character) return;
+
+  const action = String(args[0] || 'open').toLowerCase();
+  if (action === 'open' || action === 'info') {
+    openFactionPanel(player);
+    return;
+  }
+
+  if (action === 'invite') {
+    const scope = factionScope(args[1]);
+    const targetStaticId = String(args[2] || '');
+    if (!scope || !targetStaticId || args.length !== 3) {
+      message(player, 'Использование: /faction invite <faction|org> <статик ID>.');
+      return;
+    }
+
+    const membership = factionEntityForCharacter(character, scope);
+    if (!membership) {
+      message(player, 'Ты не состоишь в этой фракции или организации.');
+      return;
+    }
+    const inviterStaticId = factionStaticId(player);
+    const result = factionManager.invite(scope, membership.id, inviterStaticId, targetStaticId);
+    if (!result.ok) {
+      notifyFactionPlayer(player, result.error);
+      return;
+    }
+
+    notifyFactionPlayer(player, `Приглашение в «${result.entityName}» отправлено игроку ${targetStaticId}.`);
+    notifyOnlineFactionMember(
+      targetStaticId,
+      `Тебя пригласили в «${result.entityName}». Прими приглашение в /faction или введи /faction accept ${result.invitation.id}.`
+    );
+    refreshOpenFactionPanels();
+    return;
+  }
+
+  if (action === 'accept' || action === 'decline') {
+    const invitationId = String(args[1] || '');
+    if (args.length !== 2 || !/^[a-f0-9]{24}$/i.test(invitationId)) {
+      message(player, `Использование: /faction ${action} <ID приглашения>.`);
+      return;
+    }
+    const result = action === 'accept'
+      ? factionManager.accept(invitationId, factionStaticId(player))
+      : factionManager.decline(invitationId, factionStaticId(player));
+    if (!result.ok) {
+      notifyFactionPlayer(player, result.error);
+      return;
+    }
+
+    notifyFactionPlayer(
+      player,
+      action === 'accept'
+        ? `Ты вступил в «${result.entityName}».`
+        : 'Приглашение отклонено.'
+    );
+    updateOnlineFactionMember(factionStaticId(player));
+    refreshOpenFactionPanels();
+    return;
+  }
+
+  if (action === 'leave') {
+    const scope = factionScope(args[1]);
+    if (!scope || args.length !== 2) {
+      message(player, 'Использование: /faction leave <faction|org>.');
+      return;
+    }
+    const result = factionManager.leave(scope, factionStaticId(player));
+    if (!result.ok) {
+      notifyFactionPlayer(player, result.error);
+      return;
+    }
+
+    notifyFactionPlayer(player, `Ты покинул «${result.entityName}».`);
+    updateHud(player);
+    refreshOpenFactionPanels();
+    return;
+  }
+
+  message(player, 'Используй /faction, /faction invite, /faction accept|decline или /faction leave.');
+}
+
+function handleFactionAdminCommand(player, args) {
+  if (!requireCharacter(player)) return;
+  if (!adminIsAuthorized(player)) {
+    message(player, 'Доступ к управлению фракциями запрещён.');
+    return;
+  }
+
+  const action = String(args[0] || '').toLowerCase();
+  const adminStaticId = factionStaticId(player);
+  if (action === 'createorg') {
+    const leaderStaticId = String(args[1] || '');
+    const name = args.slice(2).join(' ');
+    if (!leaderStaticId || !name) {
+      message(player, 'Использование: /factionadmin createorg <статик ID лидера> <название>.');
+      return;
+    }
+    const result = factionManager.createOrganization(name, leaderStaticId, adminStaticId);
+    if (!result.ok) {
+      message(player, result.error);
+      return;
+    }
+
+    message(player, `Организация «${result.organization.name}» создана (${result.organization.id}); лидер: ${leaderStaticId}.`);
+    updateOnlineFactionMember(leaderStaticId);
+    notifyOnlineFactionMember(
+      leaderStaticId,
+      `Администратор назначил тебя лидером организации «${result.organization.name}».`
+    );
+    refreshOpenFactionPanels();
+    return;
+  }
+
+  if (action === 'setrank') {
+    const scope = factionScope(args[1]);
+    const entityId = String(args[2] || '');
+    const targetStaticId = String(args[3] || '');
+    const rank = String(args[4] || '').toLowerCase();
+    if (!scope || !entityId || !targetStaticId || args.length !== 5) {
+      message(player, 'Использование: /factionadmin setrank <faction|org> <ID группы> <статик ID> <ранг; для настраиваемых фракций — ID звания из планшета>.');
+      return;
+    }
+    const result = factionManager.assignRank(scope, entityId, targetStaticId, rank);
+    if (!result.ok) {
+      message(player, result.error);
+      return;
+    }
+
+    message(player, `${targetStaticId}: ранг «${result.rankName}» в группе «${result.entityName}».`);
+    updateOnlineFactionMember(targetStaticId);
+    notifyOnlineFactionMember(
+      targetStaticId,
+      `Администратор изменил твой ранг в «${result.entityName}»: ${result.rankName}.`
+    );
+    refreshOpenFactionPanels();
+    return;
+  }
+
+  message(player, 'Команды: /factionadmin createorg ...; /factionadmin setrank <faction|org> <ID группы> <статик ID> <ранг; для настраиваемых фракций — ID звания из планшета>.');
 }
 
 function parseAmount(value) {
@@ -2482,7 +3202,7 @@ function hudStateFor(player) {
   return {
     staticId: ensureStaticId(account),
     name: `${character.firstName} ${character.lastName}`,
-    faction: String(character.faction || 'Civilian'),
+    faction: String(character.faction || 'Без фракции'),
     job: String(character.job || 'unemployed'),
     cash: Number(character.cash) || 0,
     bank: Number(character.bank) || 0,
@@ -2536,7 +3256,7 @@ function sendStats(player, character) {
   const account = getAccount(player);
   message(player, `${character.firstName} ${character.lastName}, ${character.age} лет`);
   message(player, `Статик ID: ${account.staticId}`);
-  message(player, `Фракция: ${character.faction}; работа: ${character.job}`);
+  message(player, `Фракция: ${character.faction || 'Без фракции'}; работа: ${character.job}`);
   message(player, `Наличные: ${formatMoney(character.cash)}; банк: ${formatMoney(character.bank)}`);
 }
 
@@ -2570,6 +3290,9 @@ function createCharacter(player, firstNameValue, lastNameValue, ageValue, appear
     cash: 5000,
     bank: 10000,
     faction: 'Civilian',
+    factionRank: 'member',
+    organizationId: null,
+    organizationRank: null,
     job: 'unemployed',
     militaryTicket: null,
     inventory: Inventory.createEmptyInventory(),
@@ -2599,6 +3322,10 @@ function openRegistration(player) {
 
 function openAdminMenu(player) {
   if (!requireCharacter(player)) return;
+  if (openBusinesses.has(player.id)) {
+    message(player, 'Сначала закрой окно бизнеса.');
+    return;
+  }
   if (!adminIsAuthorized(player)) {
     message(player, 'Доступ в админ-меню запрещён.');
     return;
@@ -2764,6 +3491,16 @@ function handleCommand(player, command) {
 
   if (name === 'admin') {
     openAdminMenu(player);
+    return;
+  }
+
+  if (name === 'business') {
+    openBusinessPanel(player);
+    return;
+  }
+
+  if (name === 'businessadmin') {
+    handleBusinessAdminCommand(player, args);
     return;
   }
 
@@ -3020,27 +3757,35 @@ function handleCommand(player, command) {
     return;
   }
 
+  if (name === 'call') {
+    handleMchsCall(player, args);
+    return;
+  }
+
+  if (name === 'fires') {
+    handleMchsFires(player);
+    return;
+  }
+
+  if (name === 'mchs') {
+    handleMchsCommand(player, args);
+    return;
+  }
+
   if (name === 'faction') {
-    const character = requireCharacter(player);
-    if (character) {
-      message(player, `Текущая фракция: ${character.faction}. Открытые фракции: Civilian, Mechanic.`);
-    }
+    handleFactionCommand(player, args);
+    return;
+  }
+
+  if (name === 'factionadmin') {
+    handleFactionAdminCommand(player, args);
     return;
   }
 
   if (name === 'joinfaction') {
-    const character = requireCharacter(player);
-    if (!character) return;
-
-    const faction = allowedFactions.get((args[0] || '').toLowerCase());
-    if (!faction) {
-      message(player, 'Использование: /joinfaction civilian или /joinfaction mechanic.');
-      return;
+    if (requireCharacter(player)) {
+      message(player, 'Вступление во фракцию доступно по приглашению. Используй /faction.');
     }
-
-    character.faction = faction;
-    saveAccounts();
-    message(player, `Ты вступил во фракцию ${faction}.`);
     return;
   }
 
@@ -3088,6 +3833,15 @@ mp.events.add('playerReady', async (player) => {
   spawnPlayer(player, character);
   player.call('ragerp:hud:show', [JSON.stringify(hudStateFor(player))]);
   message(player, `С возвращением, ${character.firstName}. Используй /help.`);
+  const unpaidFines = mchsManager.finesFor(ensureStaticId(account))
+    .filter((fine) => fine.status === 'unpaid');
+  if (unpaidFines.length) {
+    const total = unpaidFines.reduce((sum, fine) => sum + fine.amount, 0);
+    message(
+      player,
+      `У тебя ${unpaidFines.length} неоплаченных штрафа МЧС на ${formatMoney(total)}. Оплата доступна в телефоне: Один Банк → Штрафы.`
+    );
+  }
 });
 
 mp.events.add('ragerp:client:ui-ready', (player) => {
@@ -3100,12 +3854,14 @@ mp.events.add('ragerp:client:ui-ready', (player) => {
     position: Garage.GARAGE_POSITION,
     radius: Garage.INTERACTION_RADIUS
   })]);
+  sendBusinessLocations(player);
   if (!account.character) {
     player.call('ragerp:registration:show', [ensureStaticId(account)]);
     return;
   }
 
   if (player.dimension !== 0) return;
+  sendMchsIncidentState(player);
   player.call('ragerp:hud:show', [JSON.stringify(hudStateFor(player))]);
 });
 
@@ -3133,7 +3889,9 @@ function sendDealershipPurchaseResult(player, success, notice) {
 mp.events.add('ragerp:garage:request-open', (player) => {
   if (!requireCharacter(player) || openGarages.has(player.id) ||
       openPhones.has(player.id) || openInventories.has(player.id) ||
-      openDealerships.has(player.id) || hudNotifications.has(player.id) ||
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id) ||
+      hudNotifications.has(player.id) ||
       player.vehicle || !Garage.isNear(player.position, player.dimension)) {
     return;
   }
@@ -3229,6 +3987,7 @@ mp.events.add('ragerp:garage:store', (player) => {
 mp.events.add('ragerp:dealership:request-open', (player) => {
   if (!characterFor(player) || openDealerships.has(player.id) ||
       openPhones.has(player.id) || openInventories.has(player.id) ||
+      openFactionPanels.has(player.id) || openBusinesses.has(player.id) ||
       hudNotifications.has(player.id) ||
       !Dealership.isNearDealership(player.position, player.dimension)) {
     return;
@@ -3239,6 +3998,9 @@ mp.events.add('ragerp:dealership:request-open', (player) => {
     player.call('ragerp:dealership:open', [JSON.stringify(dealershipCatalogFor(player))]);
   } catch (error) {
     openDealerships.delete(player.id);
+    openBusinesses.delete(player.id);
+    openBusinessIds.delete(player.id);
+    businessActionCooldowns.delete(player.id);
     console.error('[RageRP dealership] Could not open vehicle catalog:', error);
     message(player, 'Не удалось открыть каталог автосалона.');
   }
@@ -3334,10 +4096,345 @@ mp.events.add('ragerp:dealership:close', (player) => {
   openDealerships.delete(player.id);
 });
 
+mp.events.add('ragerp:factions:close-request', (player) => {
+  openFactionPanels.delete(player.id);
+});
+
+mp.events.add('ragerp:factions:action', (player, action, payload) => {
+  if (!openFactionPanels.has(player.id) || typeof action !== 'string' ||
+      action.length > 24 || typeof payload !== 'string' || payload.length > 512 ||
+      player.dimension !== 0 || !characterFor(player)) {
+    return;
+  }
+
+  const now = Date.now();
+  if (now - (factionActionCooldowns.get(player.id) || 0) < 200) {
+    notifyFactionPlayer(player, 'Подожди немного перед следующим действием.');
+    return;
+  }
+  factionActionCooldowns.set(player.id, now);
+
+  let data;
+  try {
+    data = JSON.parse(payload);
+  } catch (error) {
+    notifyFactionPlayer(player, 'Не удалось прочитать действие планшета.');
+    return;
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    notifyFactionPlayer(player, 'Некорректное действие планшета.');
+    return;
+  }
+
+  try {
+    const staticId = factionStaticId(player);
+    if (action === 'refresh') {
+      sendFactionPanelState(player);
+      return;
+    }
+
+    if (action === 'invite') {
+      const scope = factionScope(data.scope);
+      const membership = scope ? factionEntityForCharacter(characterFor(player), scope) : null;
+      if (!scope || !membership) {
+        notifyFactionPlayer(player, 'Ты не состоишь в этой фракции или организации.');
+        return;
+      }
+      const targetStaticId = String(data.targetStaticId || '');
+      const result = factionManager.invite(scope, membership.id, staticId, targetStaticId);
+      if (!result.ok) {
+        notifyFactionPlayer(player, result.error);
+        return;
+      }
+
+      notifyFactionPlayer(player, `Приглашение в «${result.entityName}» отправлено.`);
+      notifyOnlineFactionMember(
+        targetStaticId,
+        `Тебя пригласили в «${result.entityName}». Открой /faction, чтобы принять или отклонить приглашение.`
+      );
+      refreshOpenFactionPanels();
+      return;
+    }
+
+    if (action === 'accept' || action === 'decline') {
+      const invitationId = String(data.invitationId || '');
+      if (!/^[a-f0-9]{24}$/i.test(invitationId)) {
+        notifyFactionPlayer(player, 'Некорректный ID приглашения.');
+        return;
+      }
+      const result = action === 'accept'
+        ? factionManager.accept(invitationId, staticId)
+        : factionManager.decline(invitationId, staticId);
+      if (!result.ok) {
+        notifyFactionPlayer(player, result.error);
+        return;
+      }
+
+      notifyFactionPlayer(
+        player,
+        action === 'accept'
+          ? `Ты вступил в «${result.entityName}».`
+          : 'Приглашение отклонено.'
+      );
+      if (action === 'accept') updateHud(player);
+      sendMchsIncidentState(player);
+      refreshOpenFactionPanels();
+      return;
+    }
+
+    if (action === 'leave') {
+      const scope = factionScope(data.scope);
+      if (!scope) {
+        notifyFactionPlayer(player, 'Укажи тип: фракция или организация.');
+        return;
+      }
+      const result = factionManager.leave(scope, staticId);
+      if (!result.ok) {
+        notifyFactionPlayer(player, result.error);
+        return;
+      }
+      notifyFactionPlayer(player, `Ты покинул «${result.entityName}».`);
+      updateHud(player);
+      sendMchsIncidentState(player);
+      refreshOpenFactionPanels();
+      return;
+    }
+
+    if (action === 'set-rank') {
+      const scope = factionScope(data.scope);
+      const membership = scope ? factionEntityForCharacter(characterFor(player), scope) : null;
+      if (!scope || !membership) {
+        notifyFactionPlayer(player, 'Ты не состоишь в этой фракции или организации.');
+        return;
+      }
+      const targetStaticId = String(data.targetStaticId || '');
+      const result = factionManager.setMemberRank(
+        scope,
+        membership.id,
+        staticId,
+        targetStaticId,
+        String(data.rank || '')
+      );
+      if (!result.ok) {
+        notifyFactionPlayer(player, result.error);
+        return;
+      }
+
+      notifyFactionPlayer(
+        player,
+        `Ранг игрока ${targetStaticId} изменён на «${result.rankName}».`
+      );
+      notifyOnlineFactionMember(
+        targetStaticId,
+        `Твой ранг в «${result.entityName}» изменён: ${result.rankName}.`
+      );
+      refreshOpenFactionPanels();
+      return;
+    }
+
+    if (action === 'faction-rank-add' || action === 'faction-rank-update' ||
+        action === 'faction-rank-move' || action === 'faction-rank-remove') {
+      if (!adminIsAuthorized(player)) {
+        notifyFactionPlayer(player, 'Редактировать звания может только администратор.');
+        return;
+      }
+
+      const factionId = String(data.factionId || '').toLowerCase();
+      let result;
+      if (action === 'faction-rank-add') {
+        result = factionManager.addFactionRank(factionId, data.name, data.tier);
+      } else if (action === 'faction-rank-update') {
+        result = factionManager.updateFactionRank(
+          factionId,
+          data.rankId,
+          data.name,
+          data.tier
+        );
+      } else if (action === 'faction-rank-move') {
+        result = factionManager.moveFactionRank(factionId, data.rankId, data.direction);
+      } else {
+        result = factionManager.removeFactionRank(factionId, data.rankId);
+      }
+      if (!result.ok) {
+        notifyFactionPlayer(player, result.error);
+        return;
+      }
+
+      notifyFactionPlayer(player, 'Список званий обновлён.');
+      refreshOpenFactionPanels();
+      return;
+    }
+
+    notifyFactionPlayer(player, 'Неизвестное действие планшета.');
+  } catch (error) {
+    console.error('[RageRP factions] Panel action failed:', error);
+    notifyFactionPlayer(player, 'Не удалось сохранить действие фракции. Попробуй позже.');
+  }
+});
+
+mp.events.add('ragerp:mchs:interact', (player, incidentId) => {
+  handleMchsIncidentInteraction(player, incidentId);
+});
+
+mp.events.add('ragerp:business:request-open', (player) => {
+  openBusinessPanel(player);
+});
+
+mp.events.add('ragerp:business:close', (player) => {
+  openBusinesses.delete(player.id);
+  openBusinessIds.delete(player.id);
+  businessActionCooldowns.delete(player.id);
+});
+
+mp.events.add('ragerp:business:action', (player, action, payload) => {
+  const businessId = openBusinessIds.get(player.id);
+  if (!openBusinesses.has(player.id) || !businessId ||
+      typeof action !== 'string' || action.length > 32 ||
+      typeof payload !== 'string' || payload.length > 512 ||
+      player.dimension !== 0 || !characterFor(player)) {
+    return;
+  }
+
+  const now = Date.now();
+  if (now - (businessActionCooldowns.get(player.id) || 0) < 200) {
+    player.call('ragerp:business:notice', ['Подожди немного перед следующей операцией.']);
+    return;
+  }
+  businessActionCooldowns.set(player.id, now);
+
+  const nearbyBusiness = businessManager.nearestBusiness(
+    player.position,
+    Businesses.INTERACTION_RADIUS
+  );
+  if (!nearbyBusiness || nearbyBusiness.id !== businessId) {
+    openBusinesses.delete(player.id);
+    openBusinessIds.delete(player.id);
+    player.call('ragerp:business:close', []);
+    message(player, 'Ты отошёл от бизнеса.');
+    return;
+  }
+
+  let data;
+  try {
+    data = JSON.parse(payload);
+  } catch (error) {
+    player.call('ragerp:business:notice', ['Не удалось прочитать операцию.']);
+    return;
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    player.call('ragerp:business:notice', ['Некорректная операция.']);
+    return;
+  }
+
+  const account = getAccount(player);
+  const character = account.character;
+  const staticId = ensureStaticId(account);
+  const ownerName = `${character.firstName} ${character.lastName}`;
+  let result;
+  let accountChanged = false;
+  try {
+    if (action === 'purchase') {
+      result = businessManager.purchase(
+        businessId,
+        staticId,
+        ownerName,
+        character,
+        data.paymentMethod
+      );
+      accountChanged = !result.error;
+    } else if (action === 'set-price') {
+      result = businessManager.setProductPrice(
+        businessId,
+        staticId,
+        data.productId,
+        Number(data.price)
+      );
+    } else if (action === 'order-stock') {
+      result = businessManager.orderStock(
+        businessId,
+        staticId,
+        data.productId,
+        Number(data.quantity)
+      );
+    } else if (action === 'deposit' || action === 'withdraw') {
+      result = businessManager.transferBalance(
+        businessId,
+        staticId,
+        character,
+        data.paymentMethod,
+        Number(data.amount),
+        action
+      );
+      accountChanged = !result.error;
+    } else if (action === 'buy-product') {
+      result = businessManager.sellProduct(
+        businessId,
+        staticId,
+        character,
+        data.productId,
+        Number(data.quantity),
+        data.paymentMethod
+      );
+      accountChanged = !result.error;
+    } else {
+      result = { error: 'invalid-request' };
+    }
+  } catch (error) {
+    console.error(`[RageRP businesses] Action "${action}" failed:`, error);
+    sendBusinessUiEvent(
+      player,
+      'ragerp:business:notice',
+      ['Операция отменена: не удалось сохранить данные.']
+    );
+    const failedState = businessManager.stateFor(businessId, staticId, character);
+    if (failedState) {
+      sendBusinessUiEvent(
+        player,
+        'ragerp:business:state',
+        [JSON.stringify(failedState)]
+      );
+    }
+    return;
+  }
+
+  const successMessages = {
+    purchase: `Бизнес куплен за ${formatMoney(result.price)}.`,
+    'set-price': 'Цена товара обновлена.',
+    'order-stock': `Поставка оформлена. Списано ${formatMoney(result.cost)}.`,
+    deposit: `Внесено ${formatMoney(result.amount)} на счёт бизнеса.`,
+    withdraw: `Снято ${formatMoney(result.amount)} со счёта бизнеса.`,
+    'buy-product': `Покупка оформлена на ${formatMoney(result.total)}.`
+  };
+  sendBusinessUiEvent(
+    player,
+    'ragerp:business:notice',
+    [result.error ? businessActionMessage(result.error) : successMessages[action]]
+  );
+
+  if (accountChanged) {
+    try {
+      updateHud(player);
+      if (action === 'buy-product') updateInventoryClient(player);
+    } catch (error) {
+      console.error('[RageRP businesses] Transaction saved, but HUD refresh failed:', error);
+    }
+  }
+  const state = businessManager.stateFor(businessId, staticId, character);
+  if (state) {
+    sendBusinessUiEvent(
+      player,
+      'ragerp:business:state',
+      [JSON.stringify(state)]
+    );
+  }
+});
+
 mp.events.add('ragerp:inventory:request-open', (player) => {
   const character = characterFor(player);
   if (!character || player.dimension !== 0 || openPhones.has(player.id) ||
-      openDealerships.has(player.id) || hudNotifications.has(player.id)) {
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id) ||
+      hudNotifications.has(player.id)) {
     message(player, 'Инвентарь сейчас недоступен.');
     return;
   }
@@ -3404,7 +4501,8 @@ mp.events.add('ragerp:inventory:action', (player, action, payload) => {
 
 mp.events.add('ragerp:inventory:quick-use', (player, quickSlot) => {
   if (openInventories.has(player.id) || openPhones.has(player.id) ||
-      openDealerships.has(player.id) ||
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id) ||
       player.dimension !== 0 || !characterFor(player)) {
     return;
   }
@@ -3435,7 +4533,8 @@ mp.events.add('ragerp:phone:request-open', (player) => {
     player.call('ragerp:phone:notice', ['Сначала создай персонажа, чтобы пользоваться телефоном.']);
     return;
   }
-  if (openInventories.has(player.id) || openDealerships.has(player.id)) {
+  if (openInventories.has(player.id) || openDealerships.has(player.id) ||
+      openFactionPanels.has(player.id) || openBusinesses.has(player.id)) {
     player.call('ragerp:phone:notice', ['Телефон сейчас недоступен.']);
     return;
   }
@@ -3493,7 +4592,9 @@ mp.events.add('ragerp:media:settings', (player, payload) => {
 mp.events.add('ragerp:vehicle:toggle-lock', (player) => {
   if (player.dimension !== 0 || !characterFor(player) ||
       openPhones.has(player.id) || openInventories.has(player.id) ||
-      openDealerships.has(player.id) || hudNotifications.has(player.id)) {
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id) ||
+      hudNotifications.has(player.id)) {
     return;
   }
 
@@ -3525,6 +4626,7 @@ mp.events.add('ragerp:vehicle:toggle-lock', (player) => {
 mp.events.add('ragerp:vehicle:toggle-engine', (player) => {
   if (!characterFor(player) || openPhones.has(player.id) ||
       openInventories.has(player.id) || openDealerships.has(player.id) ||
+      openFactionPanels.has(player.id) || openBusinesses.has(player.id) ||
       hudNotifications.has(player.id)) {
     return;
   }
@@ -3574,7 +4676,9 @@ mp.events.add('ragerp:vehicle:interaction', (player, action, vehicleId) => {
   if (typeof action !== 'string' || !Number.isSafeInteger(vehicleId) ||
       vehicleId < 0 || !characterFor(player) || player.dimension !== 0 ||
       openPhones.has(player.id) || openInventories.has(player.id) ||
-      openDealerships.has(player.id) || hudNotifications.has(player.id)) {
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id) ||
+      hudNotifications.has(player.id)) {
     return;
   }
   const vehicle = mp.vehicles.at(vehicleId);
@@ -3619,7 +4723,8 @@ mp.events.add('ragerp:vehicle-passport:share-to', (player, targetId) => {
 mp.events.add('ragerp:vehicle:service', (player) => {
   if (!characterFor(player) || player.dimension !== 0 ||
       openPhones.has(player.id) || openInventories.has(player.id) ||
-      openDealerships.has(player.id)) return;
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id)) return;
 
   const now = Date.now();
   const lastAttempt = vehicleRefuelCooldowns.get(player.id) || 0;
@@ -4012,6 +5117,61 @@ mp.events.add('ragerp:phone:action', (player, action, payload) => {
     }
     player.call('ragerp:phone:waypoint', [JSON.stringify({ x: target.x, y: target.y })]);
     phoneNotice(player, `Маршрут к игроку ${target.name} отмечен на GPS.`);
+    return;
+  }
+
+  if (action === 'fine:pay') {
+    const fineId = typeof data.fineId === 'string' ? data.fineId : '';
+    if (!/^[a-f0-9]{24}$/i.test(fineId)) {
+      phoneNotice(player, 'Не удалось определить штраф.');
+      return;
+    }
+
+    let result;
+    try {
+      result = mchsManager.payFine(
+        fineId,
+        ensureStaticId(account),
+        character,
+        saveAccounts
+      );
+    } catch (error) {
+      console.error('[RageRP MCHS] Could not save fine payment:', error);
+      phoneNotice(
+        player,
+        error.rollbackError
+          ? 'Сбой при сохранении оплаты и отката. Проверь баланс и сообщи администратору.'
+          : 'Не удалось сохранить оплату штрафа. Попробуй позже.'
+      );
+      updatePhone(player, {
+        bank: character.bank,
+        fines: mchsManager.finesFor(ensureStaticId(account))
+      });
+      return;
+    }
+
+    const fineErrors = {
+      'fine-not-found': 'Штраф не найден или выписан другому персонажу.',
+      'fine-already-paid': 'Этот штраф уже оплачен.',
+      'insufficient-funds': 'На банковском счёте недостаточно средств.',
+      'invalid-balance': 'Не удалось проверить баланс. Сообщи администратору.',
+      'invalid-request': 'Не удалось выполнить оплату штрафа.'
+    };
+    if (result.error) {
+      phoneNotice(player, fineErrors[result.error] || 'Не удалось выполнить оплату штрафа.');
+      updatePhone(player, {
+        bank: character.bank,
+        fines: mchsManager.finesFor(ensureStaticId(account))
+      });
+      return;
+    }
+
+    updateHud(player);
+    updatePhone(player, {
+      bank: character.bank,
+      fines: mchsManager.finesFor(ensureStaticId(account)),
+      notice: `Штраф ${formatMoney(result.fine.amount)} оплачен.`
+    });
     return;
   }
 
@@ -4523,7 +5683,7 @@ mp.events.add('ragerp:admin:action', (player, payload) => {
         name: target.name,
         faction: targetAccountInfo.character && targetAccountInfo.character.faction
           ? targetAccountInfo.character.faction
-          : 'Civilian',
+          : 'Без фракции',
         cash: targetAccountInfo.character ? targetAccountInfo.character.cash : 0,
         bank: targetAccountInfo.character ? targetAccountInfo.character.bank : 0,
         dimension: target.player.dimension,
@@ -4555,6 +5715,7 @@ mp.events.add('playerQuit', (player) => {
   adminTestVehicleDetails.delete(player.id);
   broadcastAdminVehicleState();
   adminFlyingPlayers.delete(player.id);
+  mchsOperations.delete(player.id);
   const account = getAccount(player);
   if (account && account.character) {
     Admin.recordLog('auth_logs', 'player_disconnected', null,
@@ -4582,6 +5743,8 @@ mp.events.add('playerQuit', (player) => {
 
   const key = sessions.get(player.id);
   openPhones.delete(player.id);
+  openFactionPanels.delete(player.id);
+  factionActionCooldowns.delete(player.id);
   closeVehicleTrunk(player);
   openInventories.delete(player.id);
   openGarages.delete(player.id);
@@ -4685,3 +5848,34 @@ setInterval(() => {
 
 setInterval(updateVoiceRoutes, 1000);
 setInterval(updateVehicleFuel, 1000);
+setInterval(() => {
+  const now = Date.now();
+  for (const [staticId, startedAt] of mchsCallCooldowns) {
+    if (now - startedAt >= mchsCallCooldownMs) mchsCallCooldowns.delete(staticId);
+  }
+  for (const [key, checkedAt] of mchsInspectionCooldowns) {
+    if (now - checkedAt >= mchsInspectionCooldownMs) {
+      mchsInspectionCooldowns.delete(key);
+    }
+  }
+  if (mchsManager.expireIncidents(now) > 0) broadcastMchsIncidentState();
+
+  let mchsOnline = false;
+  mp.players.forEach((player) => {
+    if (isMchsMember(player)) mchsOnline = true;
+  });
+  if (!mchsOnline || Math.random() >= 0.35) return;
+
+  const site = Mchs.AUTO_FIRE_SITES[
+    Math.floor(Math.random() * Mchs.AUTO_FIRE_SITES.length)
+  ];
+  const incident = mchsManager.createIncident({
+    source: 'automatic',
+    siteId: site.id,
+    position: site.position
+  }, now);
+  if (!incident) return;
+
+  notifyMchsMembers(`Автоматическая пожарная тревога: ${site.name}.`);
+  broadcastMchsIncidentState();
+}, 5 * 60 * 1000);

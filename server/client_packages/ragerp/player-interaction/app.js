@@ -1,43 +1,157 @@
 (function () {
-  const targetName = document.getElementById('target-name');
+  const overlay = document.getElementById('interaction-overlay');
+  const options = document.getElementById('wheel-options');
   const interactionType = document.getElementById('interaction-type');
-  const playerAction = document.getElementById('show-passport');
-  const vehicleActions = Array.from(document.querySelectorAll('.vehicle-action'));
+  const targetName = document.getElementById('target-name');
+  const selectionName = document.getElementById('selection-name');
+  const closeButton = document.getElementById('close-menu');
+
+  const playerActions = [
+    { id: 'vehicle-passport', icon: 'ПТС', label: 'Показать ПТС' }
+  ];
+  const vehicleActions = [
+    { id: 'trunk', icon: '▣', label: 'Багажник' },
+    { id: 'hood', icon: '▲', label: 'Капот' },
+    { id: 'lock', icon: '⌑', label: 'Замок' },
+    { id: 'lockpick', icon: '⌁', label: 'Взломать' }
+  ];
+  const emoteActions = [
+    { id: 'emote:wave', icon: '01', label: 'Помахать' },
+    { id: 'emote:salute', icon: '02', label: 'Отдать честь' },
+    { id: 'emote:point', icon: '03', label: 'Указать' },
+    { id: 'emote:finger', icon: '04', label: 'Показать жест' }
+  ];
+  const quickSlotActions = [0, 1, 2, 3].map(function (slot) {
+    return {
+      id: 'quick-slot:' + slot,
+      icon: String(slot + 1),
+      label: 'Быстрый слот ' + (slot + 1)
+    };
+  });
+
+  let visibleActions = [];
 
   function triggerClient(eventName, value) {
-    if (typeof mp === 'undefined' || !mp || typeof mp.trigger !== 'function') return;
+    if (typeof mp === 'undefined' || !mp || typeof mp.trigger !== 'function') {
+      console.error('[RageRP radial menu] The client bridge is unavailable.');
+      return false;
+    }
     mp.trigger(eventName, value);
+    return true;
   }
 
   function closeMenu() {
     triggerClient('ragerp:player-interaction:close-request');
   }
 
-  document.querySelectorAll('[data-interaction-action]').forEach(function (button) {
-    button.addEventListener('click', function () {
-      triggerClient('ragerp:player-interaction:action', button.dataset.interactionAction);
+  function selectAction(action) {
+    if (!action || !action.id) return;
+    triggerClient('ragerp:player-interaction:action', action.id);
+  }
+
+  function highlightAction(action, button) {
+    options.querySelectorAll('.interaction-action').forEach(function (item) {
+      item.classList.toggle('is-selected', item === button);
     });
+    selectionName.textContent = action ? action.label : 'Наведи курсор';
+  }
+
+  function renderActions(actions) {
+    visibleActions = actions;
+    while (options.firstChild) options.removeChild(options.firstChild);
+
+    actions.forEach(function (action, index) {
+      const angle = -90 + (360 * index / actions.length);
+      const radians = angle * Math.PI / 180;
+      const button = document.createElement('button');
+      const icon = document.createElement('span');
+      const label = document.createElement('span');
+
+      button.className = 'interaction-action';
+      button.type = 'button';
+      button.setAttribute('role', 'menuitem');
+      button.setAttribute('aria-label', action.label);
+      button.style.left = (50 + Math.cos(radians) * 36) + '%';
+      button.style.top = (50 + Math.sin(radians) * 36) + '%';
+
+      icon.className = 'action-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = action.icon;
+      label.className = 'action-label';
+      label.textContent = action.label;
+      button.appendChild(icon);
+      button.appendChild(label);
+
+      button.addEventListener('mouseenter', function () {
+        highlightAction(action, button);
+      });
+      button.addEventListener('focus', function () {
+        highlightAction(action, button);
+      });
+      button.addEventListener('click', function () {
+        selectAction(action);
+      });
+      options.appendChild(button);
+    });
+
+    highlightAction(null, null);
+    if (actions.length > 0) options.firstElementChild.focus();
+  }
+
+  function setTarget(type, name) {
+    interactionType.textContent = type;
+    targetName.textContent = String(name || '').slice(0, 48);
+  }
+
+  function setPlayerMode(name) {
+    setTarget('ИГРОК', name || 'Игрок');
+    renderActions(playerActions);
+  }
+
+  function setVehicleMode(name) {
+    setTarget('АВТОМОБИЛЬ', name || 'Автомобиль');
+    renderActions(vehicleActions);
+  }
+
+  function setGeneralMode(allowEmotes) {
+    setTarget('ДЕЙСТВИЯ', 'Выбери действие');
+    const actions = allowEmotes === true
+      ? emoteActions.concat(quickSlotActions)
+      : quickSlotActions;
+    renderActions(actions);
+    if (allowEmotes !== true) {
+      selectionName.textContent = 'Жесты доступны пешком';
+    }
+  }
+
+  closeButton.addEventListener('click', closeMenu);
+  overlay.addEventListener('click', function (event) {
+    if (event.target === overlay) closeMenu();
   });
-  document.getElementById('close-menu').addEventListener('click', closeMenu);
+  document.addEventListener('contextmenu', function (event) {
+    event.preventDefault();
+    closeMenu();
+  });
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape') closeMenu();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+      return;
+    }
+
+    if (/^[1-8]$/.test(event.key)) {
+      const action = visibleActions[Number(event.key) - 1];
+      if (action) {
+        event.preventDefault();
+        selectAction(action);
+      }
+    }
   });
 
   window.ragerpPlayerInteraction = {
-    setTargetName: function (name) {
-      targetName.textContent = String(name || 'Игрок').slice(0, 48);
-    },
-    setPlayerMode: function (name) {
-      targetName.textContent = String(name || 'Игрок').slice(0, 48);
-      interactionType.textContent = 'ВЗАИМОДЕЙСТВИЕ';
-      playerAction.hidden = false;
-      vehicleActions.forEach(function (button) { button.hidden = true; });
-    },
-    setVehicleMode: function (name) {
-      targetName.textContent = String(name || 'Автомобиль').slice(0, 48);
-      interactionType.textContent = 'АВТОМОБИЛЬ';
-      playerAction.hidden = true;
-      vehicleActions.forEach(function (button) { button.hidden = false; });
-    }
+    setPlayerMode: setPlayerMode,
+    setVehicleMode: setVehicleMode,
+    setGeneralMode: setGeneralMode
   };
 })();

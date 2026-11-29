@@ -34,6 +34,12 @@ let inventoryBootstrap = null;
 let dealershipBrowser = null;
 let dealershipOpen = false;
 let dealershipBootstrap = null;
+let businessBrowser = null;
+let businessOpen = false;
+let businessBrowserReady = false;
+let businessBootstrap = null;
+let businessLocations = [];
+let businessMarkers = [];
 let dealershipPosition = null;
 let dealershipInteractionRadius = 5;
 let garagePosition = null;
@@ -43,6 +49,7 @@ let dealershipMarker = null;
 let dealershipBlip = null;
 let garageMarker = null;
 let garageBlip = null;
+const mchsIncidents = new Map();
 let garageBrowser = null;
 let garageOpen = false;
 let garageBrowserReady = false;
@@ -53,15 +60,16 @@ let playerInteractionBrowserReady = false;
 let playerInteractionTargetId = null;
 let playerInteractionTargetName = '';
 let playerInteractionTargetType = 'player';
+let factionsBrowser = null;
+let factionsBrowserReady = false;
+let factionsOpen = false;
+let factionsBootstrap = null;
 let radioBrowser = null;
 let radioBrowserReady = false;
 let radioOpen = false;
 let radioInVehicle = null;
 let radioVehicleHandle = null;
 let currentRadioStationId = null;
-let emoteBrowser = null;
-let emoteBrowserReady = false;
-let emoteMenuOpen = false;
 let activeLocalEmote = null;
 let localEmoteRequestId = 0;
 let vehicleLockAnimationRequestId = 0;
@@ -85,6 +93,7 @@ const chatInputCancelKey = 0x1B;
 const dashboardFuelStates = new Map();
 const dashboardSignalStates = new Map();
 const dashboardNativeErrors = new Set();
+const businessInteractionRadius = 8;
 function joaatHash(value) {
   const text = String(value).toLowerCase();
   let hash = 0;
@@ -363,7 +372,7 @@ function requestDashboardSignal(signal) {
   if (!dashboardVisible || !mp.players.local || !mp.players.local.vehicle ||
       !dashboardVehicleIsTracked(mp.players.local.vehicle) ||
       mp.players.local.seat !== -1 ||
-      radioOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      radioOpen || phoneOpen || inventoryOpen || dealershipOpen || factionsOpen || businessOpen ||
       registrationOpen || settingsOpen || hudNotificationOpen) return;
   const now = Date.now();
   if (now - dashboardSignalLastPressedAt < 250) return;
@@ -424,7 +433,8 @@ function mergeHudState(update) {
 function setHudVisible(visible) {
   hudVisible = Boolean(visible) && clientSettings.general.showHud;
   executeHud('setVisible', hudVisible);
-  if (phoneOpen || inventoryOpen || dealershipOpen || registrationOpen || settingsOpen) return;
+  if (phoneOpen || inventoryOpen || dealershipOpen || factionsOpen || businessOpen ||
+      registrationOpen || settingsOpen) return;
 
   if (hudVisible) {
     mp.game.ui.displayHud(false);
@@ -451,6 +461,8 @@ function openHud(payload) {
 
 function answerHudNotification(answer) {
   if (!hudNotificationOpen || radioOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      businessOpen ||
+      factionsOpen ||
       registrationOpen) return;
   const notificationId = hudNotificationId;
   hudNotificationOpen = false;
@@ -539,10 +551,10 @@ function closeRegistration() {
 }
 
 function openPhone(payload) {
-  if (emoteMenuOpen) closeEmoteMenu();
   if (playerInteractionOpen) closePlayerInteraction();
   if (garageOpen) closeGarage(true);
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      factionsOpen || businessOpen ||
       hudNotificationOpen) return;
 
   phoneBootstrap = typeof payload === 'string' ? payload : JSON.stringify(payload || {});
@@ -605,7 +617,7 @@ function closePhone(notifyServer) {
 }
 
 function openPlayerInteraction(target) {
-  if (playerInteractionOpen || !target ||
+  if (playerInteractionOpen || factionsOpen || !target ||
       typeof target.remoteId !== 'number' || !Number.isSafeInteger(target.remoteId)) return;
 
   playerInteractionTargetId = target.remoteId;
@@ -617,7 +629,7 @@ function openPlayerInteraction(target) {
     .split('\n').slice(1).join(' ') || 'Игрок';
   playerInteractionBrowserReady = false;
   playerInteractionBrowser = mp.browsers.new(
-    'package://ragerp/player-interaction/index.html'
+    'package://ragerp/player-interaction/index.html?v=20261129-1'
   );
   playerInteractionOpen = true;
   setHudVisible(false);
@@ -629,7 +641,7 @@ function openPlayerInteraction(target) {
 }
 
 function openVehicleInteraction(target) {
-  if (playerInteractionOpen || !target ||
+  if (playerInteractionOpen || factionsOpen || !target ||
       typeof target.remoteId !== 'number' || !Number.isSafeInteger(target.remoteId)) return;
 
   playerInteractionTargetId = target.remoteId;
@@ -637,7 +649,26 @@ function openVehicleInteraction(target) {
   playerInteractionTargetName = String(target.numberPlate || 'Автомобиль').slice(0, 48);
   playerInteractionBrowserReady = false;
   playerInteractionBrowser = mp.browsers.new(
-    'package://ragerp/player-interaction/index.html'
+    'package://ragerp/player-interaction/index.html?v=20261129-1'
+  );
+  playerInteractionOpen = true;
+  setHudVisible(false);
+  mp.gui.cursor.show(true, true);
+  mp.gui.chat.show(false);
+  updateVoiceChatMute();
+  mp.game.ui.displayHud(false);
+  mp.game.ui.displayRadar(false);
+}
+
+function openGeneralInteractionWheel() {
+  if (factionsOpen || !canUseLocalAction() || !mp.players.local) return;
+
+  playerInteractionTargetId = null;
+  playerInteractionTargetType = 'general';
+  playerInteractionTargetName = '';
+  playerInteractionBrowserReady = false;
+  playerInteractionBrowser = mp.browsers.new(
+    'package://ragerp/player-interaction/index.html?v=20261129-1'
   );
   playerInteractionOpen = true;
   setHudVisible(false);
@@ -675,6 +706,7 @@ function openGarage(payload) {
     return;
   }
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      factionsOpen || businessOpen ||
       settingsOpen || adminOpen || hudNotificationOpen || playerInteractionOpen ||
       currentPhoneCall) return;
 
@@ -715,6 +747,55 @@ function executeGarage(method, payload) {
   );
 }
 
+function openFactions(payload) {
+  factionsBootstrap = typeof payload === 'string' ? payload : JSON.stringify(payload || {});
+  if (factionsOpen) {
+    executeFactions('setState', factionsBootstrap);
+    return;
+  }
+  if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      garageOpen || businessOpen || settingsOpen || adminOpen || hudNotificationOpen ||
+      playerInteractionOpen || currentPhoneCall) {
+    mp.events.callRemote('ragerp:factions:close-request');
+    return;
+  }
+
+  factionsBrowserReady = false;
+  factionsBrowser = mp.browsers.new('package://ragerp/factions/index.html');
+  factionsOpen = true;
+  setHudVisible(false);
+  mp.gui.cursor.show(true, true);
+  mp.gui.chat.show(false);
+  updateVoiceChatMute();
+  mp.game.ui.displayHud(false);
+  mp.game.ui.displayRadar(false);
+}
+
+function closeFactions(notifyServer) {
+  if (!factionsOpen) return;
+  if (factionsBrowser) {
+    factionsBrowser.destroy();
+    factionsBrowser = null;
+  }
+  factionsOpen = false;
+  factionsBrowserReady = false;
+  factionsBootstrap = null;
+  mp.gui.cursor.show(false, false);
+  mp.gui.chat.show(clientSettings.media.showChat);
+  updateVoiceChatMute();
+  mp.game.ui.displayHud(true);
+  mp.game.ui.displayRadar(clientSettings.general.showRadar);
+  if (hudBrowser) setHudVisible(true);
+  if (notifyServer !== false) mp.events.callRemote('ragerp:factions:close-request');
+}
+
+function executeFactions(method, payload) {
+  if (!factionsBrowser || !factionsOpen || !factionsBrowserReady) return;
+  factionsBrowser.execute(
+    `window.ragerpFactions && window.ragerpFactions.${method}(${JSON.stringify(payload)})`
+  );
+}
+
 function executePlayerInteraction(method, payload) {
   if (!playerInteractionBrowser || !playerInteractionOpen ||
       !playerInteractionBrowserReady) return;
@@ -752,7 +833,7 @@ function closePhoneCallUi() {
   updateVoiceChatMute();
 
   const anotherUiOpen = radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
-    settingsOpen || hudNotificationOpen || playerInteractionOpen;
+    factionsOpen || businessOpen || settingsOpen || hudNotificationOpen || playerInteractionOpen;
   mp.gui.cursor.show(anotherUiOpen, anotherUiOpen);
 }
 
@@ -765,6 +846,8 @@ function showPhoneCallUi(payload) {
 
   if (radioOpen) closeRadioWheel();
   if (playerInteractionOpen) closePlayerInteraction();
+  if (factionsOpen) closeFactions(true);
+  if (businessOpen) closeBusiness(true);
   currentPhoneCall = payload;
   updatePhoneCallVoiceTarget();
   updateVoiceChatMute();
@@ -816,9 +899,10 @@ function updatePhoneCallVoiceTarget() {
 }
 
 function openInventory(payload) {
-  if (emoteMenuOpen) closeEmoteMenu();
+  if (playerInteractionOpen) closePlayerInteraction();
   if (garageOpen) closeGarage(true);
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      factionsOpen || businessOpen ||
       hudNotificationOpen || playerInteractionOpen) return;
 
   inventoryBootstrap = typeof payload === 'string' ? payload : JSON.stringify(payload || {});
@@ -863,8 +947,9 @@ function executeInventory(method, payload) {
 }
 
 function openDealership(payload) {
-  if (emoteMenuOpen) closeEmoteMenu();
+  if (playerInteractionOpen) closePlayerInteraction();
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      factionsOpen || businessOpen ||
       hudNotificationOpen || playerInteractionOpen || garageOpen) return;
 
   let catalog = payload;
@@ -925,6 +1010,88 @@ function executeDealership(method, payload) {
   );
 }
 
+function validBusinessState(state) {
+  return state && typeof state === 'object' && !Array.isArray(state) &&
+    state.business && typeof state.business === 'object' &&
+    /^biz-[a-f0-9]{16}$/.test(String(state.business.id || '')) &&
+    typeof state.business.name === 'string' &&
+    Number.isSafeInteger(state.business.purchasePrice) &&
+    Array.isArray(state.business.products) && state.business.products.length === 3 &&
+    state.player && typeof state.player === 'object';
+}
+
+function openBusiness(payload) {
+  let state = payload;
+  if (typeof payload === 'string') {
+    if (payload.length > 20000) {
+      console.error('[RageRP businesses] Business state is too large.');
+      return;
+    }
+    try {
+      state = JSON.parse(payload);
+    } catch (error) {
+      console.error('[RageRP businesses] Could not parse business state:', error);
+      return;
+    }
+  }
+  if (!validBusinessState(state)) {
+    console.error('[RageRP businesses] Received invalid business state.');
+    return;
+  }
+  if (businessOpen) {
+    businessBootstrap = state;
+    executeBusiness('setState', state);
+    return;
+  }
+  if (radioOpen || registrationOpen || phoneOpen || inventoryOpen ||
+      dealershipOpen || factionsOpen || garageOpen || settingsOpen ||
+      hudNotificationOpen || playerInteractionOpen || currentPhoneCall) {
+    mp.events.callRemote('ragerp:business:close');
+    return;
+  }
+
+  businessBootstrap = state;
+  businessBrowserReady = false;
+  businessBrowser = mp.browsers.new('package://ragerp/business/index.html');
+  businessOpen = true;
+  setHudVisible(false);
+  mp.gui.cursor.show(true, true);
+  mp.gui.chat.show(false);
+  updateVoiceChatMute();
+  mp.game.ui.displayHud(false);
+  mp.game.ui.displayRadar(false);
+  if (mp.players.local) mp.players.local.freezePosition(true);
+}
+
+function closeBusiness(notifyServer) {
+  if (businessBrowser) {
+    businessBrowser.destroy();
+    businessBrowser = null;
+  }
+  if (mp.players.local) mp.players.local.freezePosition(false);
+  businessOpen = false;
+  businessBrowserReady = false;
+  businessBootstrap = null;
+  mp.gui.cursor.show(false, false);
+  mp.gui.chat.show(clientSettings.media.showChat);
+  updateVoiceChatMute();
+  mp.game.ui.displayHud(true);
+  mp.game.ui.displayRadar(clientSettings.general.showRadar);
+  if (hudBrowser) setHudVisible(true);
+  if (hudNotificationOpen && hudNotificationPayload) {
+    mp.gui.cursor.show(true, true);
+    executeHud('showNotification', hudNotificationPayload);
+  }
+  if (notifyServer !== false) mp.events.callRemote('ragerp:business:close');
+}
+
+function executeBusiness(method, payload) {
+  if (!businessBrowser || !businessOpen || !businessBrowserReady) return;
+  businessBrowser.execute(
+    `window.ragerpBusiness && window.ragerpBusiness.${method}(${JSON.stringify(payload)})`
+  );
+}
+
 function ensureRadioBrowser() {
   if (radioBrowser) return;
   radioBrowserReady = false;
@@ -936,45 +1103,6 @@ function executeRadio(method, payload) {
   radioBrowser.execute(
     `window.ragerpRadio && window.ragerpRadio.${method}(${JSON.stringify(payload)})`
   );
-}
-
-function ensureEmoteBrowser() {
-  if (emoteBrowser) return;
-  emoteBrowserReady = false;
-  emoteBrowser = mp.browsers.new('package://ragerp/emotes/index.html');
-}
-
-function executeEmotes(method, payload) {
-  if (!emoteBrowser || !emoteBrowserReady) return;
-  emoteBrowser.execute(
-    `window.ragerpEmotes && window.ragerpEmotes.${method}(${JSON.stringify(payload)})`
-  );
-}
-
-function openEmoteMenu() {
-  if (!canUseLocalAction()) return;
-  if (!mp.players.local || mp.players.local.vehicle) {
-    mp.game.graphics.notify('Меню анимаций доступно только вне автомобиля.');
-    return;
-  }
-  ensureEmoteBrowser();
-  emoteMenuOpen = true;
-  executeEmotes('setVisible', true);
-  setHudVisible(false);
-  mp.gui.cursor.show(true, true);
-  mp.gui.chat.show(false);
-  updateVoiceChatMute();
-}
-
-function closeEmoteMenu() {
-  if (!emoteMenuOpen) return;
-  emoteMenuOpen = false;
-  executeEmotes('setVisible', false);
-  mp.gui.cursor.show(false, false);
-  mp.gui.chat.show(clientSettings.media.showChat);
-  setHudVisible(true);
-  mp.game.ui.displayRadar(clientSettings.general.showRadar);
-  updateVoiceChatMute();
 }
 
 function playLocalEmote(emoteId) {
@@ -1076,7 +1204,7 @@ function playVehicleLockAnimation(locked) {
 }
 
 function handleEmoteSelection(emoteId) {
-  closeEmoteMenu();
+  if (playerInteractionOpen) closePlayerInteraction();
   if (typeof emoteId !== 'string' ||
       !Object.prototype.hasOwnProperty.call(localEmotes, emoteId)) {
     console.error('[RageRP emotes] Received an invalid emote selection.');
@@ -1088,7 +1216,7 @@ function handleEmoteSelection(emoteId) {
 function canOpenRadioWheel() {
   return Boolean(mp.players.local && mp.players.local.vehicle) &&
     !radioOpen && !registrationOpen && !phoneOpen && !inventoryOpen &&
-    !dealershipOpen && !settingsOpen && !hudNotificationOpen &&
+    !dealershipOpen && !factionsOpen && !businessOpen && !settingsOpen && !hudNotificationOpen &&
     !playerInteractionOpen && !currentPhoneCall;
 }
 
@@ -1210,6 +1338,79 @@ function setDealershipLocation(payload) {
   });
 }
 
+function setBusinessLocations(payload) {
+  if (typeof payload !== 'string' || payload.length > 50000) {
+    console.error('[RageRP businesses] Invalid business locations payload.');
+    return;
+  }
+
+  let locations;
+  try {
+    locations = JSON.parse(payload);
+  } catch (error) {
+    console.error('[RageRP businesses] Could not parse business locations:', error);
+    return;
+  }
+
+  if (!Array.isArray(locations) || locations.length > 100 ||
+      !locations.every((location) => location &&
+        /^biz-[a-f0-9]{16}$/.test(String(location.id || '')) &&
+        typeof location.name === 'string' && location.name.length <= 48 &&
+        location.position &&
+        Number.isFinite(Number(location.position.x)) &&
+        Number.isFinite(Number(location.position.y)) &&
+        Number.isFinite(Number(location.position.z)) &&
+        Math.abs(Number(location.position.x)) <= 10000 &&
+        Math.abs(Number(location.position.y)) <= 10000 &&
+        Math.abs(Number(location.position.z)) <= 1000 &&
+        Number.isSafeInteger(location.purchasePrice) &&
+        (location.ownerName === null ||
+          (typeof location.ownerName === 'string' && location.ownerName.length <= 80)))) {
+    console.error('[RageRP businesses] Received invalid business locations.');
+    return;
+  }
+
+  businessMarkers.forEach((entry) => {
+    if (entry.marker) entry.marker.destroy();
+    if (entry.blip) entry.blip.destroy();
+  });
+  businessMarkers = [];
+  businessLocations = locations.map((location) => ({
+    id: location.id,
+    name: location.name,
+    position: {
+      x: Number(location.position.x),
+      y: Number(location.position.y),
+      z: Number(location.position.z)
+    },
+    purchasePrice: location.purchasePrice,
+    ownerName: location.ownerName
+  }));
+  businessLocations.forEach((location) => {
+    const position = new mp.Vector3(
+      location.position.x,
+      location.position.y,
+      location.position.z
+    );
+    const owned = Boolean(location.ownerName);
+    businessMarkers.push({
+      marker: mp.markers.new(1, position, 1.05, {
+        bobUpAndDown: true,
+        color: owned ? [93, 189, 255, 190] : [201, 243, 107, 190],
+        dimension: 0,
+        visible: true
+      }),
+      blip: mp.blips.new(52, position, {
+        color: owned ? 3 : 2,
+        dimension: 0,
+        name: `${location.name} · ${owned ? location.ownerName : 'продажа'}`.slice(0, 64),
+        scale: 0.75,
+        shortRange: true
+      })
+    });
+  });
+}
+
 function setGarageLocation(payload) {
   if (typeof payload !== 'string' || payload.length > 512) {
     console.error('[RageRP garage] Invalid garage location payload.');
@@ -1275,10 +1476,129 @@ function garageIsNearby(maxDistance) {
   return dx * dx + dy * dy + dz * dz <= maxDistance * maxDistance;
 }
 
+function nearestBusinessLocation(maxDistance) {
+  if (!mp.players.local || mp.players.local.dimension !== 0) return null;
+  const position = mp.players.local.position;
+  const maxDistanceSquared = maxDistance * maxDistance;
+  let nearest = null;
+  let nearestDistance = Infinity;
+  businessLocations.forEach((business) => {
+    const distance = distanceSquaredBetween(position, business.position);
+    if (distance <= maxDistanceSquared && distance < nearestDistance) {
+      nearest = business;
+      nearestDistance = distance;
+    }
+  });
+  return nearest;
+}
+
+function businessIsNearby(maxDistance) {
+  return Boolean(nearestBusinessLocation(maxDistance));
+}
+
+function clearMchsIncidents() {
+  mchsIncidents.forEach((incident) => {
+    if (incident.marker) incident.marker.destroy();
+    if (incident.blip) incident.blip.destroy();
+  });
+  mchsIncidents.clear();
+}
+
+function setMchsIncidentState(payload) {
+  if (typeof payload !== 'string' || payload.length > 20000) {
+    console.error('[RageRP MCHS] Invalid incident state payload.');
+    return;
+  }
+
+  let incidents;
+  try {
+    incidents = JSON.parse(payload);
+  } catch (error) {
+    console.error('[RageRP MCHS] Could not parse incident state:', error);
+    return;
+  }
+  if (!Array.isArray(incidents) || incidents.length > 5) {
+    console.error('[RageRP MCHS] Incident state has an invalid shape.');
+    return;
+  }
+
+  const normalized = [];
+  const ids = new Set();
+  for (const incident of incidents) {
+    const position = incident && incident.position;
+    const valid = incident && typeof incident.id === 'string' &&
+      /^[a-f0-9]{24}$/i.test(incident.id) &&
+      !ids.has(incident.id) &&
+      position &&
+      [position.x, position.y, position.z].every((value) =>
+        Number.isFinite(Number(value))
+      ) &&
+      Math.abs(Number(position.x)) <= 10000 &&
+      Math.abs(Number(position.y)) <= 10000 &&
+      Math.abs(Number(position.z)) <= 1000;
+    if (!valid) {
+      console.error('[RageRP MCHS] Ignored malformed incident state.');
+      return;
+    }
+
+    ids.add(incident.id);
+    normalized.push({
+      id: incident.id,
+      siteName: typeof incident.siteName === 'string'
+        ? incident.siteName.slice(0, 80)
+        : '',
+      position: {
+        x: Number(position.x),
+        y: Number(position.y),
+        z: Number(position.z)
+      }
+    });
+  }
+
+  clearMchsIncidents();
+  normalized.forEach((incident) => {
+    const worldPosition = new mp.Vector3(
+      incident.position.x,
+      incident.position.y,
+      incident.position.z
+    );
+    incident.marker = mp.markers.new(1, worldPosition, 1.4, {
+      bobUpAndDown: true,
+      color: [255, 64, 64, 190],
+      dimension: 0,
+      visible: true
+    });
+    incident.blip = mp.blips.new(436, worldPosition, {
+      color: 1,
+      dimension: 0,
+      name: incident.siteName || 'Вызов МЧС',
+      scale: 0.9,
+      shortRange: true
+    });
+    mchsIncidents.set(incident.id, incident);
+  });
+}
+
+function nearestMchsIncident(maxDistance) {
+  if (!mp.players.local || mp.players.local.dimension !== 0) return null;
+  const localPosition = mp.players.local.position;
+  const maxDistanceSquared = maxDistance * maxDistance;
+  let nearest = null;
+  let nearestDistance = Infinity;
+  mchsIncidents.forEach((incident) => {
+    const distance = distanceSquaredBetween(localPosition, incident.position);
+    if (distance <= maxDistanceSquared && distance < nearestDistance) {
+      nearest = incident;
+      nearestDistance = distance;
+    }
+  });
+  return nearest;
+}
+
 function requestDealershipOpen() {
-  if (dealershipOpen || phoneOpen || inventoryOpen || registrationOpen ||
+  if (dealershipOpen || phoneOpen || inventoryOpen || factionsOpen || registrationOpen ||
       settingsOpen || hudNotificationOpen || playerInteractionOpen ||
-      garageOpen || currentPhoneCall || radioOpen || emoteMenuOpen) return;
+      garageOpen || businessOpen || currentPhoneCall || radioOpen) return;
   if (mp.players.local && mp.players.local.vehicle) {
     if (dashboardVehicleIsTracked(mp.players.local.vehicle)) {
       mp.events.callRemote('ragerp:vehicle:service');
@@ -1364,8 +1684,9 @@ function getVehicleUnderCameraCrosshair(entityHandle) {
 
 function requestPlayerInteraction() {
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
-      settingsOpen || hudNotificationOpen || playerInteractionOpen || emoteMenuOpen ||
-      garageOpen || currentPhoneCall) return;
+      factionsOpen ||
+      settingsOpen || hudNotificationOpen || playerInteractionOpen || garageOpen ||
+      businessOpen || currentPhoneCall) return;
 
   if (garageIsNearby(garageInteractionRadius)) {
     mp.events.callRemote(mp.players.local.vehicle
@@ -1385,6 +1706,10 @@ function requestPlayerInteraction() {
   if (vehicle && typeof vehicle.remoteId === 'number' &&
       Number.isSafeInteger(vehicle.remoteId)) {
     openVehicleInteraction(vehicle);
+    return;
+  }
+  if (businessIsNearby(businessInteractionRadius)) {
+    mp.events.callRemote('ragerp:business:request-open');
     return;
   }
   requestDealershipOpen();
@@ -1443,8 +1768,8 @@ function isClientKeyBound(action, keyCode) {
 
 function canUseLocalAction() {
   return !radioOpen && !registrationOpen && !settingsOpen && !adminOpen &&
-    !phoneOpen && !inventoryOpen && !dealershipOpen && !playerInteractionOpen &&
-    !hudNotificationOpen && !emoteMenuOpen;
+    !phoneOpen && !inventoryOpen && !dealershipOpen && !businessOpen && !playerInteractionOpen &&
+    !hudNotificationOpen;
 }
 
 function toggleHudVisibility() {
@@ -1477,9 +1802,9 @@ function toggleStealthMovement() {
 
 function isChatInputAvailable() {
   return clientSettings.media.showChat &&
-    !radioOpen && !registrationOpen && !settingsOpen && !dealershipOpen &&
-    !emoteMenuOpen && !adminOpen && !phoneOpen && !inventoryOpen &&
-    !playerInteractionOpen && !garageOpen && !hudNotificationOpen;
+    !radioOpen && !registrationOpen && !settingsOpen && !dealershipOpen && !businessOpen &&
+    !adminOpen && !phoneOpen && !inventoryOpen && !playerInteractionOpen &&
+    !garageOpen && !factionsOpen && !hudNotificationOpen;
 }
 
 function setAdminFlyEnabled(enabled) {
@@ -1515,9 +1840,9 @@ function updateAdminFly() {
   }
 
   mp.game.controls.disableAllControlActions(0);
-  if (player.vehicle || chatInputOpen || phoneOpen || inventoryOpen ||
-      registrationOpen || settingsOpen || adminOpen || dealershipOpen ||
-      emoteMenuOpen || playerInteractionOpen || garageOpen || hudNotificationOpen || radioOpen) return;
+  if (player.vehicle || chatInputOpen || phoneOpen || inventoryOpen || factionsOpen ||
+      registrationOpen || settingsOpen || adminOpen || dealershipOpen || businessOpen ||
+      playerInteractionOpen || garageOpen || hudNotificationOpen || radioOpen) return;
 
   const now = Date.now();
   const elapsedSeconds = Math.min(Math.max((now - adminFlyLastUpdateAt) / 1000, 0), 0.05);
@@ -1584,26 +1909,40 @@ function dispatchClientKey(keyCode) {
     }
     return;
   }
+  if (factionsOpen) {
+    if (keyCode === chatInputCancelKey) closeFactions(true);
+    return;
+  }
+  if (businessOpen) {
+    if (keyCode === chatInputCancelKey) closeBusiness(true);
+    return;
+  }
 
   if (keyCode === adminMenuDefaultKey || isClientKeyBound('adminMenu', keyCode)) {
     if (adminOpen) {
       closeAdmin(true);
     } else if (!radioOpen && !registrationOpen && !settingsOpen && !dealershipOpen &&
+        !businessOpen &&
         !garageOpen &&
-        !emoteMenuOpen && !phoneOpen && !inventoryOpen && !playerInteractionOpen &&
+        !phoneOpen && !inventoryOpen && !playerInteractionOpen &&
         !hudNotificationOpen && !currentPhoneCall) {
       mp.events.callRemote('ragerp:admin:request-open');
     }
     return;
   }
-  if (radioOpen || registrationOpen || settingsOpen || dealershipOpen || garageOpen ||
-      emoteMenuOpen || adminOpen) return;
+  if (radioOpen || registrationOpen || settingsOpen || dealershipOpen || businessOpen || garageOpen ||
+      factionsOpen || playerInteractionOpen || adminOpen) return;
 
   if (isClientKeyBound('settings', keyCode)) {
     toggleSettings();
     return;
   }
   if (isClientKeyBound('interaction', keyCode)) {
+    const incident = nearestMchsIncident(8);
+    if (incident) {
+      mp.events.callRemote('ragerp:mchs:interact', incident.id);
+      return;
+    }
     requestPlayerInteraction();
     return;
   }
@@ -1640,7 +1979,7 @@ function dispatchClientKey(keyCode) {
     return;
   }
   if (isClientKeyBound('animationMenu', keyCode)) {
-    openEmoteMenu();
+    openGeneralInteractionWheel();
     return;
   }
   if (isClientKeyBound('stopAnimation', keyCode)) {
@@ -1660,7 +1999,7 @@ function dispatchClientKey(keyCode) {
     toggleInventory();
     return;
   }
-  if (phoneOpen || inventoryOpen || playerInteractionOpen) return;
+  if (phoneOpen || inventoryOpen || factionsOpen || playerInteractionOpen) return;
   if (isClientKeyBound('vehicleLock', keyCode)) {
     mp.events.callRemote('ragerp:vehicle:toggle-lock');
     return;
@@ -1687,8 +2026,9 @@ function releaseClientKey(keyCode) {
 
 function updateVoiceChatMute() {
   const phoneCallActive = currentPhoneCall && currentPhoneCall.state === 'active';
-  const uiOpen = radioOpen || registrationOpen || settingsOpen || adminOpen || emoteMenuOpen ||
-    inventoryOpen || dealershipOpen || hudNotificationOpen || playerInteractionOpen ||
+  const uiOpen = radioOpen || registrationOpen || settingsOpen || adminOpen ||
+    inventoryOpen || dealershipOpen || businessOpen || factionsOpen ||
+    hudNotificationOpen || playerInteractionOpen ||
     (phoneOpen && !phoneCallActive);
   if (uiOpen) {
     voiceKeyPressed = false;
@@ -1701,8 +2041,8 @@ function updateVoiceChatMute() {
 
 function toggleVoiceChat() {
   const phoneCallActive = currentPhoneCall && currentPhoneCall.state === 'active';
-  if (radioOpen || registrationOpen || settingsOpen || adminOpen || emoteMenuOpen || inventoryOpen ||
-      dealershipOpen || hudNotificationOpen || playerInteractionOpen ||
+  if (radioOpen || registrationOpen || settingsOpen || adminOpen || inventoryOpen ||
+      dealershipOpen || businessOpen || factionsOpen || hudNotificationOpen || playerInteractionOpen ||
       (phoneOpen && !phoneCallActive)) return;
   if (!mp.voiceChat || mp.voiceChat.isAllowed === false) {
     mp.game.graphics.notify('Голосовой чат недоступен. Проверь микрофон и настройки сервера.');
@@ -1719,8 +2059,8 @@ function toggleVoiceChat() {
 function startVoiceTransmit(keyCode) {
   const phoneCallActive = currentPhoneCall && currentPhoneCall.state === 'active';
   if (!voiceChatEnabled || radioOpen || registrationOpen || settingsOpen || adminOpen ||
-      emoteMenuOpen ||
-      inventoryOpen || dealershipOpen || hudNotificationOpen || playerInteractionOpen ||
+      inventoryOpen || dealershipOpen || businessOpen || factionsOpen ||
+      hudNotificationOpen || playerInteractionOpen ||
       (phoneOpen && !phoneCallActive)) return;
   if (!mp.voiceChat || mp.voiceChat.isAllowed === false) {
     mp.game.graphics.notify('Голосовой чат недоступен. Проверь микрофон и настройки сервера.');
@@ -1892,7 +2232,7 @@ function applyClientSettings(payload, fromStorage) {
   }
   applyPhonePreferences();
   setHudVisible(hudVisible);
-  if (!phoneOpen && !inventoryOpen && !registrationOpen && !settingsOpen) {
+  if (!phoneOpen && !inventoryOpen && !businessOpen && !registrationOpen && !settingsOpen) {
     mp.game.ui.displayRadar(clientSettings.general.showRadar);
     mp.gui.chat.show(clientSettings.media.showChat);
   }
@@ -1939,10 +2279,10 @@ function restoreClientSettings() {
 }
 
 function openAdmin(payload) {
-  if (emoteMenuOpen) closeEmoteMenu();
   if (playerInteractionOpen) closePlayerInteraction();
   if (garageOpen) closeGarage(true);
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      factionsOpen || businessOpen ||
       settingsOpen || adminOpen || hudNotificationOpen || currentPhoneCall) return;
   let bootstrap = payload;
   if (typeof payload === 'string') {
@@ -1991,11 +2331,13 @@ function executeAdmin(method, payload) {
 }
 
 function openSettings() {
-  if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || emoteMenuOpen ||
+  if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || factionsOpen ||
       hudNotificationOpen || settingsOpen || playerInteractionOpen || garageOpen) return;
 
   settingsBrowserReady = false;
-  settingsBrowser = mp.browsers.new('package://ragerp/settings/index.html');
+  settingsBrowser = mp.browsers.new(
+    'package://ragerp/settings/index.html?v=20261129-1'
+  );
   settingsOpen = true;
   setHudVisible(false);
   mp.gui.cursor.show(true, true);
@@ -2028,7 +2370,7 @@ function closeSettings() {
     if (!settingsOpen) updateHudCombatOptions();
   }, 250);
   setTimeout(() => {
-    if (!radioOpen && !registrationOpen && !phoneOpen && !inventoryOpen &&
+    if (!radioOpen && !registrationOpen && !phoneOpen && !inventoryOpen && !businessOpen &&
         !dealershipOpen && !settingsOpen && !adminOpen && !hudNotificationOpen &&
         !playerInteractionOpen && !currentPhoneCall) {
       mp.gui.cursor.show(false, false);
@@ -2040,8 +2382,7 @@ mp.nametags.enabled = false;
 
 function togglePhone() {
   if (chatInputOpen) return;
-  if (radioOpen || registrationOpen || inventoryOpen || dealershipOpen || playerInteractionOpen ||
-      emoteMenuOpen ||
+  if (radioOpen || registrationOpen || inventoryOpen || dealershipOpen || businessOpen || factionsOpen || playerInteractionOpen ||
       settingsOpen || hudNotificationOpen) return;
   if (phoneOpen) {
     closePhone(true);
@@ -2052,8 +2393,7 @@ function togglePhone() {
 
 function toggleInventory() {
   if (chatInputOpen) return;
-  if (radioOpen || registrationOpen || phoneOpen || dealershipOpen || playerInteractionOpen ||
-      emoteMenuOpen ||
+  if (radioOpen || registrationOpen || phoneOpen || dealershipOpen || businessOpen || factionsOpen || playerInteractionOpen ||
       settingsOpen || hudNotificationOpen) return;
   if (inventoryOpen) {
     closeInventory(true);
@@ -2063,7 +2403,7 @@ function toggleInventory() {
 }
 
 function toggleSettings() {
-  if (radioOpen || dealershipOpen || playerInteractionOpen || emoteMenuOpen) return;
+  if (radioOpen || dealershipOpen || businessOpen || factionsOpen || playerInteractionOpen) return;
   if (settingsOpen) {
     closeSettings();
     return;
@@ -2077,6 +2417,7 @@ updateVoiceChatMute();
 mp.keys.bind(0x1B, false, () => {
   if (playerInteractionOpen) closePlayerInteraction();
   if (garageOpen) closeGarage(true);
+  if (businessOpen) closeBusiness(true);
 });
 mp.keys.bind(0xDB, false, () => requestDashboardSignal('left'));
 mp.keys.bind(0xDD, false, () => requestDashboardSignal('right'));
@@ -2089,7 +2430,6 @@ mp.keys.bind(0x4E, false, () => answerHudNotification('decline'));
 
 mp.events.add('ragerp:registration:show', (staticId) => {
   if (registrationOpen) return;
-  if (emoteMenuOpen) closeEmoteMenu();
   if (radioOpen) closeRadioWheel();
   if (playerInteractionOpen) closePlayerInteraction();
 
@@ -2102,9 +2442,17 @@ mp.events.add('ragerp:registration:show', (staticId) => {
 });
 
 mp.events.add('browserDomReady', (browser) => {
-  if (browser === playerInteractionBrowser) {
+  if (browser === factionsBrowser) {
+    factionsBrowserReady = true;
+    executeFactions('setState', factionsBootstrap);
+  } else if (browser === playerInteractionBrowser) {
     playerInteractionBrowserReady = true;
-    if (playerInteractionTargetType === 'vehicle') {
+    if (playerInteractionTargetType === 'general') {
+      executePlayerInteraction(
+        'setGeneralMode',
+        Boolean(mp.players.local && !mp.players.local.vehicle)
+      );
+    } else if (playerInteractionTargetType === 'vehicle') {
       executePlayerInteraction('setVehicleMode', playerInteractionTargetName);
     } else {
       executePlayerInteraction('setPlayerMode', playerInteractionTargetName);
@@ -2112,9 +2460,6 @@ mp.events.add('browserDomReady', (browser) => {
   } else if (browser === garageBrowser) {
     garageBrowserReady = true;
     executeGarage('setState', garageBootstrap);
-  } else if (browser === emoteBrowser) {
-    emoteBrowserReady = true;
-    executeEmotes('setVisible', emoteMenuOpen);
   } else if (browser === radioBrowser) {
     radioBrowserReady = true;
     executeRadio('setVisible', radioOpen);
@@ -2138,6 +2483,9 @@ mp.events.add('browserDomReady', (browser) => {
     applyPhonePreferences();
   } else if (browser === inventoryBrowser) {
     executeInventory('setBootstrap', inventoryBootstrap);
+  } else if (browser === businessBrowser) {
+    businessBrowserReady = true;
+    executeBusiness('setState', businessBootstrap);
   } else if (browser === dealershipBrowser) {
     executeDealership('setCatalog', dealershipBootstrap);
   } else if (browser === settingsBrowser) {
@@ -2243,15 +2591,15 @@ mp.events.add('ragerp:hud:notification', (payload) => {
       typeof notification.id !== 'string' ||
       typeof notification.message !== 'string') return;
 
-  if (emoteMenuOpen) closeEmoteMenu();
   if (radioOpen) closeRadioWheel();
   if (playerInteractionOpen) closePlayerInteraction();
+  if (businessOpen) closeBusiness(true);
   if (!hudBrowser) openHud({});
   hudNotificationPayload = notification;
   hudNotificationId = notification.id;
   hudNotificationOpen = true;
   updateVoiceChatMute();
-  if (inventoryOpen || dealershipOpen) return;
+  if (inventoryOpen || dealershipOpen || businessOpen) return;
   mp.gui.cursor.show(true, true);
   executeHud('showNotification', notification);
 });
@@ -2446,6 +2794,42 @@ mp.events.add('ragerp:phone:close-request', () => {
   if (phoneOpen) closePhone(true);
 });
 
+mp.events.add('ragerp:factions:open', (payload) => {
+  openFactions(payload);
+});
+
+mp.events.add('ragerp:factions:update', (payload) => {
+  if (!factionsOpen) return;
+  factionsBootstrap = typeof payload === 'string' ? payload : JSON.stringify(payload || {});
+  executeFactions('setState', factionsBootstrap);
+});
+
+mp.events.add('ragerp:factions:notice', (text) => {
+  if (factionsOpen) executeFactions('showNotice', String(text || ''));
+  else mp.game.graphics.notify(String(text || ''));
+});
+
+mp.events.add('ragerp:factions:close', () => {
+  closeFactions(false);
+});
+
+mp.events.add('ragerp:factions:close-request', () => {
+  closeFactions(true);
+});
+
+mp.events.add('ragerp:factions:action', (action, payload) => {
+  if (!factionsOpen || typeof action !== 'string') return;
+  if (action === 'close') {
+    closeFactions(true);
+    return;
+  }
+  if (typeof payload !== 'string') {
+    console.error('[RageRP factions] Received invalid panel action payload.');
+    return;
+  }
+  mp.events.callRemote('ragerp:factions:action', action, payload);
+});
+
 mp.events.add('ragerp:player-interaction:close-request', () => {
   closePlayerInteraction();
 });
@@ -2454,6 +2838,26 @@ mp.events.add('ragerp:player-interaction:action', (action) => {
   if (!playerInteractionOpen || typeof action !== 'string') return;
   const targetId = playerInteractionTargetId;
   const targetType = playerInteractionTargetType;
+  if (targetType === 'general') {
+    const emoteMatch = /^emote:(wave|salute|point|finger)$/.exec(action);
+    const quickSlotMatch = /^quick-slot:([0-3])$/.exec(action);
+    if (!emoteMatch && !quickSlotMatch) {
+      console.error('[RageRP radial menu] Received an invalid general action.');
+      return;
+    }
+
+    closePlayerInteraction();
+    if (emoteMatch) {
+      handleEmoteSelection(emoteMatch[1]);
+    } else {
+      mp.events.callRemote(
+        'ragerp:inventory:quick-use',
+        Number(quickSlotMatch[1])
+      );
+    }
+    return;
+  }
+
   closePlayerInteraction();
   if (!Number.isSafeInteger(targetId)) return;
   if (targetType === 'player' && action === 'vehicle-passport') {
@@ -2514,6 +2918,48 @@ mp.events.add('ragerp:inventory:action', (action, payload) => {
 
 mp.events.add('ragerp:dealership:location', setDealershipLocation);
 mp.events.add('ragerp:garage:location', setGarageLocation);
+mp.events.add('ragerp:mchs:incidents', setMchsIncidentState);
+mp.events.add('ragerp:business:locations', setBusinessLocations);
+
+mp.events.add('ragerp:business:open', (payload) => {
+  openBusiness(payload);
+});
+
+mp.events.add('ragerp:business:state', (payload) => {
+  if (!businessOpen || typeof payload !== 'string' || payload.length > 20000) return;
+  let state;
+  try {
+    state = JSON.parse(payload);
+  } catch (error) {
+    console.error('[RageRP businesses] Could not parse business state update:', error);
+    return;
+  }
+  if (!validBusinessState(state)) {
+    console.error('[RageRP businesses] Received invalid business state update.');
+    return;
+  }
+  businessBootstrap = state;
+  executeBusiness('setState', state);
+});
+
+mp.events.add('ragerp:business:notice', (text) => {
+  if (typeof text === 'string' && text.length <= 200) executeBusiness('setNotice', text);
+});
+
+mp.events.add('ragerp:business:close', () => {
+  if (businessOpen) closeBusiness(false);
+});
+
+mp.events.add('ragerp:business:close-request', () => {
+  if (businessOpen) closeBusiness(true);
+});
+
+mp.events.add('ragerp:business:action', (action, payload) => {
+  if (!businessOpen || typeof action !== 'string' ||
+      !['purchase', 'set-price', 'order-stock', 'deposit', 'withdraw', 'buy-product'].includes(action) ||
+      typeof payload !== 'string' || payload.length > 512) return;
+  mp.events.callRemote('ragerp:business:action', action, payload);
+});
 
 mp.events.add('ragerp:garage:open', (payload) => {
   openGarage(payload);
@@ -2603,7 +3049,6 @@ setTimeout(() => {
 mp.events.add('ragerp:radio:select', handleRadioSelection);
 mp.events.add('ragerp:radio:error', handleRadioError);
 mp.events.add('ragerp:emotes:select', handleEmoteSelection);
-mp.events.add('ragerp:emotes:close', closeEmoteMenu);
 
 mp.events.add('render', () => {
   updateAdminFly();
@@ -2618,8 +3063,8 @@ mp.events.add('render', () => {
     }
   }
 
-  if (phoneOpen || inventoryOpen || dealershipOpen || garageOpen || settingsOpen ||
-      adminOpen || emoteMenuOpen || hudNotificationOpen || playerInteractionOpen) {
+  if (phoneOpen || inventoryOpen || dealershipOpen || businessOpen || garageOpen || settingsOpen ||
+      adminOpen || factionsOpen || hudNotificationOpen || playerInteractionOpen) {
     mp.game.controls.disableAllControlActions(0);
   }
   if (radioInVehicle) {
@@ -2638,12 +3083,11 @@ mp.events.add('render', () => {
     mp.game.controls.disableControlAction(0, 37, true);
   }
 
-  if (!phoneOpen && !inventoryOpen && !dealershipOpen && !registrationOpen && !adminOpen &&
-      !emoteMenuOpen &&
-      !settingsOpen && !playerInteractionOpen && !garageOpen) {
+  if (!phoneOpen && !inventoryOpen && !dealershipOpen && !businessOpen &&
+      !registrationOpen && !adminOpen && !settingsOpen && !playerInteractionOpen && !garageOpen) {
     mp.game.ui.displayRadar(clientSettings.general.showRadar);
   }
-  if (!garageOpen && !phoneOpen && !inventoryOpen && !dealershipOpen &&
+  if (!garageOpen && !businessOpen && !phoneOpen && !inventoryOpen && !dealershipOpen &&
       !playerInteractionOpen && garageIsNearby(garageInteractionRadius + 1)) {
     const inVehicle = Boolean(mp.players.local && mp.players.local.vehicle);
     mp.game.graphics.drawText(
@@ -2660,7 +3104,21 @@ mp.events.add('render', () => {
       }
     );
   }
-  if (!dealershipOpen && !phoneOpen && !inventoryOpen && !playerInteractionOpen &&
+  if (!businessOpen && !phoneOpen && !inventoryOpen && !dealershipOpen &&
+      !playerInteractionOpen && !garageOpen && !factionsOpen && !settingsOpen &&
+      !adminOpen && !registrationOpen && !radioOpen &&
+      !(mp.players.local && mp.players.local.vehicle) &&
+      !garageIsNearby(garageInteractionRadius + 1) &&
+      businessIsNearby(businessInteractionRadius + 1)) {
+    mp.game.graphics.drawText('БИЗНЕС  ·  НАЖМИ E', [0.5, 0.88], {
+      font: 4,
+      color: [201, 243, 107, 255],
+      scale: [0.36, 0.36],
+      outline: true,
+      centre: true
+    });
+  }
+  if (!dealershipOpen && !businessOpen && !phoneOpen && !inventoryOpen && !playerInteractionOpen &&
       !(mp.players.local && mp.players.local.vehicle) &&
       !garageIsNearby(garageInteractionRadius + 1) &&
       dealershipIsNearby(dealershipInteractionRadius + 1)) {
@@ -2672,18 +3130,31 @@ mp.events.add('render', () => {
       centre: true
     });
   }
+  const nearbyMchsIncident = nearestMchsIncident(8);
+  if (nearbyMchsIncident && !phoneOpen && !inventoryOpen && !dealershipOpen && !businessOpen &&
+      !garageOpen && !playerInteractionOpen && !settingsOpen && !factionsOpen &&
+      !adminOpen && !registrationOpen) {
+    mp.game.graphics.drawText('ПОЖАРНЫЙ ВЫЗОВ  ·  НАЖМИ E', [0.5, 0.84], {
+      font: 4,
+      color: [255, 96, 96, 255],
+      scale: [0.36, 0.36],
+      outline: true,
+      centre: true
+    });
+  }
   if (clientSettings.graphics.lodScale !== 100 && typeof mp.game.invoke === 'function') {
     mp.game.invoke('0xA76359FC80B2438E', clientSettings.graphics.lodScale / 100);
   }
   if (clientSettings.combat.showAmmo &&
-      !phoneOpen && !inventoryOpen && !dealershipOpen && !settingsOpen && !registrationOpen &&
+      !phoneOpen && !inventoryOpen && !dealershipOpen && !businessOpen &&
+      !settingsOpen && !registrationOpen &&
       typeof mp.game.ui.displayAmmoThisFrame === 'function') {
     mp.game.ui.displayAmmoThisFrame();
   }
   const hideNativeCrosshair = Date.now() < settingsCloseInputLockUntil ||
     !clientSettings.combat.showCrosshair ||
     (clientSettings.general.showHud && hudVisible && !adminOpen &&
-      !phoneOpen && !inventoryOpen && !dealershipOpen && !settingsOpen &&
+      !phoneOpen && !inventoryOpen && !dealershipOpen && !businessOpen && !settingsOpen &&
       !registrationOpen && !playerInteractionOpen && !garageOpen);
   if (hideNativeCrosshair && typeof mp.game.ui.hideHudComponentThisFrame === 'function') {
     mp.game.ui.hideHudComponentThisFrame(14);

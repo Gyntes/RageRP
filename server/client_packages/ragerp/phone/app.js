@@ -45,6 +45,7 @@
     criminalRecords: [],
     cash: 0,
     bank: 0,
+    fines: [],
     online: [],
     messages: [],
     ads: [],
@@ -71,6 +72,7 @@
   let activeHomePage = 0;
   let homeSwipeStartX = null;
   let suppressHomeClick = false;
+  let bankFinesView = null;
   const phonePreferences = { scale: 100, right: 0, bottom: 0 };
 
   function loadContacts() {
@@ -386,6 +388,45 @@
       ${playerHtml || '<div class="empty-state">Нет игроков для поиска.</div>'}`;
   }
 
+  function bankFinesHtml() {
+    if (!bankFinesView) return '';
+    const paid = bankFinesView === 'history';
+    const fines = (Array.isArray(state.fines) ? state.fines : []).filter(function (fine) {
+      return fine && typeof fine === 'object' &&
+        fine.status === (paid ? 'paid' : 'unpaid');
+    });
+    const fineHtml = fines.length
+      ? fines.map(function (fine) {
+        const createdAt = new Date(fine.createdAt);
+        const date = Number.isFinite(createdAt.getTime())
+          ? createdAt.toLocaleString('ru-RU')
+          : '';
+        const status = fine.status === 'paid' && fine.paidAt
+          ? `Оплачен ${escapeHtml(new Date(fine.paidAt).toLocaleString('ru-RU'))}`
+          : `Выдан ${escapeHtml(date)}`;
+        const payment = paid
+          ? ''
+          : `<button class="button primary" data-action="bank-fine-pay" data-fine-id="${escapeHtml(fine.id)}" type="button">Оплатить</button>`;
+        return `<article class="bank-fine-card">
+          <div class="bank-fine-heading">
+            <strong>${escapeHtml(fine.businessName)}</strong>
+            <b>${formatMoney(fine.amount)}</b>
+          </div>
+          <p>${escapeHtml(fine.note || 'Нарушение пожарной безопасности')}</p>
+          <span>${status} · сотрудник МЧС: ${escapeHtml(fine.inspectorName)}</span>
+          ${payment}
+        </article>`;
+      }).join('')
+      : `<div class="empty-state">${paid ? 'Оплаченных штрафов нет.' : 'Неоплаченных штрафов нет.'}</div>`;
+    return `<section class="bank-fines-panel">
+      <div class="bank-fines-panel-heading">
+        <strong>${paid ? 'История штрафов' : 'Неоплаченные штрафы'}</strong>
+        <button type="button" data-action="bank-fines-close" aria-label="Закрыть">×</button>
+      </div>
+      <div class="bank-fines-list">${fineHtml}</div>
+    </section>`;
+  }
+
   function bankHtml() {
     const accountName = String(state.name || 'Владелец счёта').trim();
     return `<div class="one-bank-app">
@@ -459,6 +500,7 @@
           <button class="button primary" type="submit">Выполнить</button>
         </form>
       </div>
+      ${bankFinesHtml()}
     </div>`;
   }
 
@@ -1598,7 +1640,10 @@
     }
 
     if (action === 'bank-fines-history') {
-      showToast('История штрафов пока не подключена.');
+      bankFinesView = 'history';
+      renderApp();
+      const panel = appContent.querySelector('.bank-fines-panel');
+      if (panel) panel.scrollIntoView({ block: 'nearest' });
       return;
     }
 
@@ -1608,7 +1653,28 @@
     }
 
     if (action === 'bank-fines') {
-      showToast('Проверка и оплата штрафов пока недоступны.');
+      bankFinesView = 'unpaid';
+      renderApp();
+      const panel = appContent.querySelector('.bank-fines-panel');
+      if (panel) panel.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+
+    if (action === 'bank-fines-close') {
+      bankFinesView = null;
+      renderApp();
+      return;
+    }
+
+    if (action === 'bank-fine-pay') {
+      const fineId = String(button.dataset.fineId || '');
+      if (!/^[a-f0-9]{24}$/i.test(fineId)) {
+        showToast('Не удалось определить штраф.');
+        return;
+      }
+      button.disabled = true;
+      button.textContent = 'Отправляем…';
+      sendAction('fine:pay', { fineId: fineId });
       return;
     }
 
@@ -1841,6 +1907,7 @@
       state.criminalRecords = Array.isArray(data.criminalRecords) ? data.criminalRecords : [];
       state.cash = Number(data.cash) || 0;
       state.bank = Number(data.bank) || 0;
+      state.fines = Array.isArray(data.fines) ? data.fines : [];
       state.online = Array.isArray(data.online) ? data.online : [];
       state.messages = Array.isArray(data.messages) ? data.messages : [];
       state.ads = Array.isArray(data.ads) ? data.ads : [];
@@ -1873,6 +1940,7 @@
       if (!data || typeof data !== 'object') return;
       if (data.cash !== undefined) state.cash = Number(data.cash) || 0;
       if (data.bank !== undefined) state.bank = Number(data.bank) || 0;
+      if (Array.isArray(data.fines)) state.fines = data.fines;
       if (data.firstName !== undefined) state.firstName = String(data.firstName || '');
       if (data.lastName !== undefined) state.lastName = String(data.lastName || '');
       if (Array.isArray(data.criminalRecords)) state.criminalRecords = data.criminalRecords;
