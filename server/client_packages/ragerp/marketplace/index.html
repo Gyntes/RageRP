@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Маркетплейс | Tula RP</title>
+  <link rel="stylesheet" href="style.css?v=20261201-1">
+</head>
+<body>
+  <main class="market-screen">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Маркетплейс">
+        <span class="brand-mark">b</span>
+        <span class="brand-name">blueberries<small>MARKETPLACE</small></span>
+      </a>
+      <label class="search-box">
+        <span aria-hidden="true">⌕</span>
+        <input id="search" type="search" placeholder="Поиск товаров и объявлений" autocomplete="off">
+        <kbd>⌕</kbd>
+      </label>
+      <div class="balances">
+        <span class="balance"><small>НАЛИЧНЫЕ</small><strong id="cash-balance">0 ₽</strong></span>
+        <span class="balance"><small>БАНК</small><strong id="bank-balance">0 ₽</strong></span>
+      </div>
+      <button class="close-button" id="close-market" type="button" aria-label="Закрыть">×</button>
+    </header>
+
+    <div class="market-layout">
+      <aside class="sidebar">
+        <p class="side-label">КАТАЛОГ</p>
+        <nav class="category-list" id="category-list" aria-label="Категории"></nav>
+        <div class="side-divider"></div>
+        <nav class="secondary-list" aria-label="Мои разделы">
+          <button class="side-link" data-view="favorites" type="button"><span class="nav-icon">♡</span>Избранное<span class="side-count" id="favorite-count">0</span></button>
+          <button class="side-link" data-view="own" type="button"><span class="nav-icon">▤</span>Мои объявления</button>
+          <button class="side-link" data-view="history" type="button"><span class="nav-icon">◷</span>История сделок</button>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="seller-card">
+            <span class="seller-avatar" id="avatar">?</span>
+            <span><strong id="player-name">Игрок</strong><small id="player-id">ID —</small></span>
+          </div>
+          <p>Покупка проходит на сервере. Объявления в остальных категориях — через связь с продавцом.</p>
+        </div>
+      </aside>
+
+      <section class="content">
+        <div class="content-heading">
+          <div>
+            <p class="eyebrow" id="section-eyebrow">BLUEBERRIES MARKET</p>
+            <h1 id="section-title">Транспорт</h1>
+            <p class="section-description" id="section-description">Проверенные объявления игроков</p>
+          </div>
+          <div class="toolbar">
+            <label class="sort-label">Сортировка
+              <select id="sort">
+                <option value="newest">Сначала новые</option>
+                <option value="price-low">Сначала дешевле</option>
+                <option value="price-high">Сначала дороже</option>
+                <option value="name">По названию</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="notice-strip">
+          <span class="notice-dot"></span>
+          <span>Автопокупка доступна для транспорта и предметов. Госномер автомобиля передаётся вместе с машиной.</span>
+        </div>
+        <div class="listing-grid" id="listing-grid" aria-live="polite"></div>
+        <div class="empty-state" id="empty-state" hidden>
+          <span class="empty-icon">⌕</span>
+          <strong>Здесь пока пусто</strong>
+          <small>Попробуй изменить поиск или опубликуй своё объявление.</small>
+        </div>
+        <footer class="content-footer">
+          <span><i class="online-dot"></i> Маркетплейс города</span>
+          <button class="create-button" id="open-create" type="button"><span>＋</span> Создать объявление</button>
+          <span>Все сделки проверяются сервером · Esc — закрыть</span>
+        </footer>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="create-modal" hidden>
+      <section class="create-modal" role="dialog" aria-modal="true" aria-labelledby="create-title">
+        <header class="modal-heading">
+          <div><p class="eyebrow">НОВОЕ ОБЪЯВЛЕНИЕ</p><h2 id="create-title">Создать публикацию</h2></div>
+          <button class="close-button modal-close" type="button" data-close-modal aria-label="Закрыть">×</button>
+        </header>
+        <form id="create-form">
+          <label class="field-label" for="create-category">Раздел</label>
+          <select class="field-input" id="create-category" name="category" required></select>
+          <div id="create-fields"></div>
+          <label class="field-label" for="create-price">Цена, ₽</label>
+          <input class="field-input" id="create-price" name="price" type="number" min="0" max="2000000000" step="1" placeholder="0 = договорная" required>
+          <p class="form-hint" id="create-hint">Объявление можно снять в разделе «Мои объявления».</p>
+          <div class="modal-actions">
+            <button class="button secondary" type="button" data-close-modal>Отмена</button>
+            <button class="button primary" id="submit-create" type="submit">Опубликовать</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </main>
+  <script src="app.js?v=20261201-1"></script>
+</body>
+</html>

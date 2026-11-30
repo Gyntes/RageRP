@@ -83,6 +83,10 @@ let garageBrowser = null;
 let garageOpen = false;
 let garageBrowserReady = false;
 let garageBootstrap = null;
+let marketplaceBrowser = null;
+let marketplaceOpen = false;
+let marketplaceBrowserReady = false;
+let marketplaceBootstrap = null;
 let playerInteractionBrowser = null;
 let playerInteractionOpen = false;
 let playerInteractionBrowserReady = false;
@@ -584,6 +588,7 @@ function openPhone(payload) {
   if (playerInteractionOpen) closePlayerInteraction();
   if (garageOpen) closeGarage(true);
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      marketplaceOpen ||
       factionsOpen || businessOpen ||
       hudNotificationOpen) return;
 
@@ -738,6 +743,7 @@ function openGarage(payload) {
     return;
   }
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      marketplaceOpen ||
       factionsOpen || businessOpen ||
       settingsOpen || adminOpen || hudNotificationOpen || playerInteractionOpen ||
       currentPhoneCall) return;
@@ -779,6 +785,89 @@ function executeGarage(method, payload) {
   );
 }
 
+function validMarketplaceState(state) {
+  return state && typeof state === 'object' && !Array.isArray(state) &&
+    typeof state.staticId === 'string' &&
+    Number.isSafeInteger(Number(state.cash)) &&
+    Number.isSafeInteger(Number(state.bank)) &&
+    Array.isArray(state.categories) &&
+    Array.isArray(state.listings) &&
+    Array.isArray(state.favorites) &&
+    Array.isArray(state.ownListings) &&
+    Array.isArray(state.history) &&
+    Array.isArray(state.vehicles) &&
+    Array.isArray(state.items);
+}
+
+function openMarketplace(payload) {
+  let state = payload;
+  if (typeof payload === 'string') {
+    if (payload.length > 2000000) {
+      console.error('[RageRP marketplace] Marketplace state is too large.');
+      return;
+    }
+    try {
+      state = JSON.parse(payload);
+    } catch (error) {
+      console.error('[RageRP marketplace] Could not parse marketplace state:', error);
+      return;
+    }
+  }
+  if (!validMarketplaceState(state)) {
+    console.error('[RageRP marketplace] Received invalid marketplace state.');
+    mp.events.callRemote('ragerp:marketplace:close');
+    return;
+  }
+  if (marketplaceOpen) {
+    marketplaceBootstrap = state;
+    executeMarketplace('setState', state);
+    return;
+  }
+  if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      factionsOpen || businessOpen || garageOpen || settingsOpen || adminOpen ||
+      hudNotificationOpen || playerInteractionOpen || currentPhoneCall) {
+    mp.events.callRemote('ragerp:marketplace:close');
+    return;
+  }
+
+  marketplaceBootstrap = state;
+  marketplaceBrowserReady = false;
+  marketplaceBrowser = mp.browsers.new('package://ragerp/marketplace/index.html');
+  marketplaceOpen = true;
+  setHudVisible(false);
+  mp.gui.cursor.show(true, true);
+  mp.gui.chat.show(false);
+  updateVoiceChatMute();
+  mp.game.ui.displayHud(false);
+  mp.game.ui.displayRadar(false);
+  if (mp.players.local) mp.players.local.freezePosition(true);
+}
+
+function closeMarketplace(notifyServer) {
+  if (marketplaceBrowser) {
+    marketplaceBrowser.destroy();
+    marketplaceBrowser = null;
+  }
+  if (mp.players.local) mp.players.local.freezePosition(false);
+  marketplaceOpen = false;
+  marketplaceBrowserReady = false;
+  marketplaceBootstrap = null;
+  mp.gui.cursor.show(false, false);
+  mp.gui.chat.show(clientSettings.media.showChat);
+  updateVoiceChatMute();
+  mp.game.ui.displayHud(true);
+  mp.game.ui.displayRadar(clientSettings.general.showRadar);
+  if (hudBrowser) setHudVisible(true);
+  if (notifyServer !== false) mp.events.callRemote('ragerp:marketplace:close');
+}
+
+function executeMarketplace(method, payload) {
+  if (!marketplaceBrowser || !marketplaceOpen || !marketplaceBrowserReady) return;
+  marketplaceBrowser.execute(
+    `window.ragerpMarketplace && window.ragerpMarketplace.${method}(${JSON.stringify(payload)})`
+  );
+}
+
 function openFactions(payload) {
   factionsBootstrap = typeof payload === 'string' ? payload : JSON.stringify(payload || {});
   if (factionsOpen) {
@@ -786,6 +875,7 @@ function openFactions(payload) {
     return;
   }
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      marketplaceOpen ||
       garageOpen || businessOpen || settingsOpen || adminOpen || hudNotificationOpen ||
       playerInteractionOpen || currentPhoneCall) {
     mp.events.callRemote('ragerp:factions:close-request');
@@ -934,6 +1024,7 @@ function openInventory(payload) {
   if (playerInteractionOpen) closePlayerInteraction();
   if (garageOpen) closeGarage(true);
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      marketplaceOpen ||
       factionsOpen || businessOpen ||
       hudNotificationOpen || playerInteractionOpen) return;
 
@@ -1050,6 +1141,7 @@ function closeMedicalUi() {
 function openDealership(payload) {
   if (playerInteractionOpen) closePlayerInteraction();
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      marketplaceOpen ||
       factionsOpen || businessOpen ||
       hudNotificationOpen || playerInteractionOpen || garageOpen) return;
 
@@ -1152,6 +1244,7 @@ function openBusiness(payload) {
     return;
   }
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || refuelOpen ||
+      marketplaceOpen ||
       dealershipOpen || factionsOpen || garageOpen || settingsOpen ||
       hudNotificationOpen || playerInteractionOpen || currentPhoneCall) {
     mp.events.callRemote('ragerp:business:close');
@@ -1232,6 +1325,7 @@ function openRefuel(payload) {
     return;
   }
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen ||
+      marketplaceOpen ||
       dealershipOpen || factionsOpen || garageOpen || settingsOpen ||
       hudNotificationOpen || playerInteractionOpen || currentPhoneCall ||
       businessOpen) {
@@ -1405,6 +1499,7 @@ function handleEmoteSelection(emoteId) {
 function canOpenRadioWheel() {
   return Boolean(mp.players.local && mp.players.local.vehicle) &&
     !radioOpen && !registrationOpen && !phoneOpen && !inventoryOpen &&
+    !marketplaceOpen &&
     !dealershipOpen && !factionsOpen && !businessOpen && !settingsOpen && !hudNotificationOpen &&
     !refuelOpen && !playerInteractionOpen && !currentPhoneCall;
 }
@@ -3001,6 +3096,7 @@ function openAdmin(payload) {
   if (playerInteractionOpen) closePlayerInteraction();
   if (garageOpen) closeGarage(true);
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
+      marketplaceOpen ||
       factionsOpen || businessOpen ||
       settingsOpen || adminOpen || hudNotificationOpen || currentPhoneCall) return;
   let bootstrap = payload;
@@ -3051,6 +3147,7 @@ function executeAdmin(method, payload) {
 
 function openSettings() {
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || factionsOpen ||
+      marketplaceOpen ||
       hudNotificationOpen || settingsOpen || playerInteractionOpen || garageOpen) return;
 
   settingsBrowserReady = false;
@@ -3832,6 +3929,61 @@ mp.events.add('ragerp:garage:close-request', () => {
 mp.events.add('ragerp:garage:retrieve', (vehicleId) => {
   if (!garageOpen || typeof vehicleId !== 'string' || !vehicleId || vehicleId.length > 128) return;
   mp.events.callRemote('ragerp:garage:retrieve', vehicleId);
+});
+
+mp.events.add('ragerp:marketplace:open', (payload) => {
+  openMarketplace(payload);
+});
+
+mp.events.add('ragerp:marketplace:request-open', () => {
+  if (!phoneOpen || !phoneBrowser) return;
+  mp.events.callRemote('ragerp:marketplace:request-open');
+});
+
+mp.events.add('ragerp:marketplace:update', (payload) => {
+  let state = payload;
+  if (typeof payload === 'string') {
+    if (payload.length > 2000000) return;
+    try {
+      state = JSON.parse(payload);
+    } catch (error) {
+      console.error('[RageRP marketplace] Could not parse state update:', error);
+      return;
+    }
+  }
+  if (!validMarketplaceState(state)) {
+    console.error('[RageRP marketplace] Received invalid state update.');
+    return;
+  }
+  marketplaceBootstrap = state;
+  executeMarketplace('setState', state);
+});
+
+mp.events.add('ragerp:marketplace:notice', (text) => {
+  if (typeof text === 'string' && text.length <= 200) {
+    executeMarketplace('showNotice', text);
+  }
+});
+
+mp.events.add('ragerp:marketplace:close', () => {
+  if (marketplaceOpen) closeMarketplace(false);
+});
+
+mp.events.add('ragerp:marketplace:ui-ready', () => {
+  if (!marketplaceOpen || !marketplaceBrowser) return;
+  marketplaceBrowserReady = true;
+  executeMarketplace('setState', marketplaceBootstrap);
+});
+
+mp.events.add('ragerp:marketplace:close-request', () => {
+  if (marketplaceOpen) closeMarketplace(true);
+});
+
+mp.events.add('ragerp:marketplace:action', (action, payload) => {
+  if (!marketplaceOpen || typeof action !== 'string' ||
+      !['create', 'cancel', 'favorite', 'purchase'].includes(action) ||
+      typeof payload !== 'string' || payload.length > 4096) return;
+  mp.events.callRemote('ragerp:marketplace:action', action, payload);
 });
 
 mp.events.add('ragerp:dealership:open', (payload) => {

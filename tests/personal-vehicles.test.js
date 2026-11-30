@@ -62,6 +62,27 @@ test('purchase is blocked at the five-vehicle account limit', () => {
   );
 });
 
+test('vehicles reserved by marketplace listings count toward the account limit', () => {
+  const vehicles = Array.from({ length: 4 }, (_, index) => ({
+    vehicleId: String(index)
+  }));
+  assert.deepEqual(PersonalVehicles.purchaseState(vehicles, 1), {
+    count: 5,
+    limit: 5,
+    canPurchase: false
+  });
+  assert.equal(
+    PersonalVehicles.purchaseQuote(
+      'vaz2114',
+      vehicles,
+      'cash',
+      { cash: 600000 },
+      1
+    ).error,
+    'vehicle-limit'
+  );
+});
+
 test('purchased vehicle records start with owner-only access and an empty trunk', () => {
   const vehicle = PersonalVehicles.createVehicleRecord(
     'a'.repeat(32),

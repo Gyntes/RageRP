@@ -201,6 +201,14 @@
   }
 
   function openApp(app) {
+    if (app === 'marketplace') {
+      if (typeof mp !== 'undefined' && typeof mp.trigger === 'function') {
+        mp.trigger('ragerp:marketplace:request-open');
+      } else {
+        showToast('Маркетплейс работает только при подключении к серверу.');
+      }
+      return;
+    }
     if (!phoneTitles[app] || app === state.activeApp) return;
     state.navigationStack.push(state.activeApp);
     showApp(app);
@@ -230,7 +238,7 @@
     const nextPage = Math.max(0, Math.min(homePages.length - 1, Number(pageIndex) || 0));
     const focusedPage = document.activeElement.closest('[data-app-page]');
     activeHomePage = nextPage;
-    homeAppsRail.style.transform = `translateX(-${nextPage * 50}%)`;
+    homeAppsRail.style.transform = `translateX(-${nextPage * 100 / homePages.length}%)`;
     homePages.forEach(function (page, index) {
       const active = index === nextPage;
       page.classList.toggle('is-active', active);

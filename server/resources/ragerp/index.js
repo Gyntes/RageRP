@@ -26,6 +26,7 @@ const Housing = require('./housing');
 const Reputation = require('./reputation');
 const JobSystem = require('./jobs');
 const Medical = require('./medical');
+const Marketplace = require('./marketplace');
 
 const dataDirectory = path.join(__dirname, 'data');
 const accountsFile = path.join(dataDirectory, 'accounts.json');
@@ -50,6 +51,7 @@ const openInventories = new Set();
 const openDealerships = new Set();
 const openGarages = new Set();
 const openBusinesses = new Set();
+const openMarketplaces = new Set();
 const openBusinessIds = new Map();
 const openBusinessTypes = new Map();
 const housingSessions = new Map();
@@ -64,6 +66,7 @@ const agencyPracticeRangeObjects = new Map();
 const agencyPracticeRangeTargetPositions = new Map();
 const jointDetentionRequests = new Map();
 const phoneAdCooldowns = new Map();
+const marketplaceActionCooldowns = new Map();
 const taxiRequestCooldowns = new Map();
 const vehicleCallCooldowns = new Map();
 const mchsCallCooldowns = new Map();
@@ -198,6 +201,19 @@ const lawEnforcementManager = new LawEnforcement.LawEnforcementManager({
 const businessManager = new Businesses.BusinessManager({
   filePath: path.join(dataDirectory, 'businesses.json'),
   saveAccounts
+});
+const marketplaceManager = new Marketplace.MarketplaceManager({
+  accounts,
+  saveAccounts,
+  isVehicleSpawned(vehicleId) {
+    const spawned = spawnedPurchasedVehicles.get(vehicleId);
+    if (!spawned) return false;
+    if (!spawned.entity || !mp.vehicles.exists(spawned.entity)) {
+      spawnedPurchasedVehicles.delete(vehicleId);
+      return false;
+    }
+    return true;
+  }
 });
 const gasStationManager = new GasStations.GasStationManager({
   filePath: path.join(dataDirectory, 'gas-stations.json'),
@@ -912,6 +928,11 @@ function newVehiclePlate() {
       if (vehicle && typeof vehicle.plate === 'string') usedPlates.add(vehicle.plate);
     });
   });
+  marketplaceManager.listings().forEach(({ listing }) => {
+    if (listing.kind === 'vehicle' && typeof listing.asset.plate === 'string') {
+      usedPlates.add(listing.asset.plate);
+    }
+  });
 
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const digits = String(crypto.randomBytes(4).readUInt32BE(0) % 1000000).padStart(6, '0');
@@ -1612,6 +1633,7 @@ function closeVehicleTrunk(player) {
 function openVehicleTrunk(player, vehicle) {
   if (!characterFor(player) || player.dimension !== 0 || player.vehicle ||
       openPhones.has(player.id) || openInventories.has(player.id) ||
+      openMarketplaces.has(player.id) ||
       openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
       openBusinesses.has(player.id) ||
       hudNotifications.has(player.id)) {
@@ -2689,6 +2711,7 @@ function showHelp(player) {
   }
   message(player, '/conviction <статик ID> <месяцев> <причина> — добавить приговор (для разрешённых ID)');
   message(player, 'Телефон: стрелка вверх или Tab. Доступны SMS, банк, GPS, вакансии, такси и объявления.');
+  message(player, 'Маркетплейс: открой приложение «Маркет» в телефоне. Транспорт и предметы покупаются через сервер; остальные разделы содержат контактные объявления.');
   message(player, 'Автомобиль: наведи камеру на машину и нажми E. Управляй ключами в приложении «Моя машина».');
   message(player, 'Автосалон: нажми E у отметки в городе, чтобы посмотреть каталог машин.');
   message(player, 'Бизнесы: нажми E у маркера или введи /business; администратор создаёт точки через /businessadmin create <цена> <название>.');
@@ -2763,6 +2786,7 @@ function openBusinessPanel(player) {
   }
   if (openPhones.has(player.id) || openInventories.has(player.id) ||
       openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openMarketplaces.has(player.id) ||
       openGarages.has(player.id) || hudNotifications.has(player.id)) {
     message(player, 'Сначала закрой другое окно.');
     return false;
@@ -6126,7 +6150,8 @@ function openFactionPanel(player) {
   if (!character) return;
   if (player.dimension !== 0 || openPhones.has(player.id) ||
       openInventories.has(player.id) || openDealerships.has(player.id) ||
-      openGarages.has(player.id) || openBusinesses.has(player.id)) {
+      openMarketplaces.has(player.id) || openGarages.has(player.id) ||
+      openBusinesses.has(player.id)) {
     message(player, 'Планшет фракций сейчас недоступен.');
     return;
   }
@@ -7269,6 +7294,202 @@ function handleCourierJobAction(player, action, data) {
   return false;
 }
 
+function marketplaceStateFor(player) {
+  const account = getAccount(player);
+  const character = characterFor(player);
+  if (!character) return null;
+  const staticId = ensureStaticId(account);
+  return marketplaceManager.stateFor(
+    account,
+    staticId,
+    character,
+    ensureCharacterInventory(character)
+  );
+}
+
+function sendMarketplaceState(player, eventName) {
+  if (!mp.players.exists(player) || !openMarketplaces.has(player.id)) return;
+  const state = marketplaceStateFor(player);
+  if (state) player.call(eventName || 'ragerp:marketplace:update', [JSON.stringify(state)]);
+}
+
+function marketplaceNotice(player, text) {
+  if (!mp.players.exists(player)) return;
+  const notice = String(text || '').slice(0, 200);
+  if (openMarketplaces.has(player.id)) {
+    player.call('ragerp:marketplace:notice', [notice]);
+  } else {
+    message(player, notice);
+  }
+}
+
+function openMarketplacePanel(player) {
+  const character = characterFor(player);
+  if (!character) {
+    message(player, 'Сначала создай персонажа, чтобы пользоваться маркетплейсом.');
+    return false;
+  }
+  if (medicalDownedPlayers.has(player.id)) {
+    message(player, 'Во время нокаута маркетплейс недоступен.');
+    return false;
+  }
+  if (openMarketplaces.has(player.id)) {
+    sendMarketplaceState(player, 'ragerp:marketplace:update');
+    return true;
+  }
+  if (openPhones.has(player.id) || openInventories.has(player.id) ||
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id) || openGarages.has(player.id) ||
+      openRefuelMenus.has(player.id) || hudNotifications.has(player.id)) {
+    message(player, 'Закрой текущее меню, чтобы открыть маркетплейс.');
+    return false;
+  }
+  try {
+    openMarketplaces.add(player.id);
+    const state = marketplaceStateFor(player);
+    player.call('ragerp:marketplace:open', [JSON.stringify(state)]);
+    return true;
+  } catch (error) {
+    openMarketplaces.delete(player.id);
+    console.error('[RageRP marketplace] Could not open marketplace:', error);
+    message(player, 'Не удалось открыть маркетплейс. Попробуй позже.');
+    return false;
+  }
+}
+
+function handleMarketplaceAction(player, action, payload) {
+  if (!openMarketplaces.has(player.id) || !characterFor(player) ||
+      typeof action !== 'string' || typeof payload !== 'string' ||
+      payload.length > 4096) return;
+  const previousActionAt = marketplaceActionCooldowns.get(player.id) || 0;
+  const actionCooldown = action === 'create' ? 5000 : 500;
+  if (Date.now() - previousActionAt < actionCooldown) return;
+
+  let data;
+  try {
+    data = JSON.parse(payload);
+  } catch (error) {
+    marketplaceNotice(player, 'Не удалось обработать действие маркетплейса.');
+    return;
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    marketplaceNotice(player, 'Некорректные данные объявления.');
+    return;
+  }
+  marketplaceActionCooldowns.set(player.id, Date.now());
+
+  const account = getAccount(player);
+  const staticId = ensureStaticId(account);
+  const character = account.character;
+  const sellerName = `${character.firstName} ${character.lastName}`;
+  let result;
+  let successMessage = '';
+
+  try {
+    if (action === 'create') {
+      if (data.category === 'transport') {
+        result = marketplaceManager.createVehicleListing(
+          account,
+          staticId,
+          sellerName,
+          data
+        );
+      } else if (data.category === 'items') {
+        result = marketplaceManager.createItemListing(
+          account,
+          staticId,
+          sellerName,
+          data
+        );
+      } else {
+        result = marketplaceManager.createContactListing(
+          account,
+          staticId,
+          sellerName,
+          data
+        );
+      }
+      if (!result.error) {
+        successMessage = 'Объявление опубликовано. Срока истечения нет.';
+        updateInventoryClient(player);
+      }
+    } else if (action === 'cancel') {
+      result = marketplaceManager.cancelListing(account, staticId, data.listingId);
+      if (!result.error) {
+        successMessage = 'Объявление снято. Выставленный актив возвращён.';
+        updateInventoryClient(player);
+      }
+    } else if (action === 'favorite') {
+      result = marketplaceManager.toggleFavorite(account, data.listingId);
+    } else if (action === 'purchase') {
+      result = marketplaceManager.buyListing(
+        account,
+        staticId,
+        sellerName,
+        data.listingId,
+        data.paymentMethod
+      );
+      if (!result.error) {
+        successMessage = `Покупка завершена за ${formatMoney(result.price)}.`;
+        updateHud(player);
+        updateInventoryClient(player);
+        restoreInventoryWeapons(player, ensureCharacterInventory(character));
+        const sellerKey = Object.keys(accounts).find((key) =>
+          accounts[key] === result.sellerAccount
+        );
+        const sellerPlayer = sellerKey ? playerByAccountKey(sellerKey) : null;
+        if (sellerPlayer) {
+          updateHud(sellerPlayer);
+          updatePhone(sellerPlayer, {
+            cash: Number(result.sellerAccount.character.cash) || 0,
+            bank: Number(result.sellerAccount.character.bank) || 0
+          });
+          if (openMarketplaces.has(sellerPlayer.id)) {
+            sendMarketplaceState(sellerPlayer, 'ragerp:marketplace:update');
+            marketplaceNotice(
+              sellerPlayer,
+              `Твоё объявление «${result.listing.title}» куплено за ${formatMoney(result.price)}.`
+            );
+          } else {
+            message(sellerPlayer, `Твоё объявление «${result.listing.title}» куплено за ${formatMoney(result.price)}.`);
+          }
+        }
+      }
+    } else {
+      return;
+    }
+
+    if (result && result.error) {
+      const notices = {
+        'invalid-listing': 'Проверь данные объявления и попробуй снова.',
+        'vehicle-not-found': 'Этот купленный автомобиль больше не принадлежит тебе.',
+        'invalid-vehicle-list': 'Не удалось проверить список личных автомобилей.',
+        'vehicle-impounded': 'Нельзя выставить автомобиль под арестом.',
+        'vehicle-not-stored': 'Поставь автомобиль в гараж перед публикацией.',
+        'vehicle-limit': `Нельзя превысить лимит в ${PersonalVehicles.LIMIT} купленных автомобилей.`,
+        'vehicle-already-owned': 'Этот автомобиль уже числится у владельца.',
+        'insufficient-items': 'В инвентаре недостаточно выбранных предметов.',
+        'inventory-full': 'В инвентаре покупателя или владельца недостаточно места.',
+        'listing-not-found': 'Объявление уже недоступно.',
+        'own-listing': 'Нельзя купить собственное объявление.',
+        'contact-only': 'Свяжись с продавцом: эта категория не поддерживает оплату через маркет.',
+        'seller-unavailable': 'Данные продавца недоступны.',
+        'invalid-payment-method': 'Выбери наличные или банковский счёт.',
+        'invalid-balance': 'Не удалось безопасно проверить баланс сделки.',
+        'insufficient-funds': 'Недостаточно средств на выбранном способе оплаты.'
+      };
+      marketplaceNotice(player, notices[result.error] || 'Операция не выполнена.');
+    } else {
+      if (successMessage) marketplaceNotice(player, successMessage);
+      sendMarketplaceState(player, 'ragerp:marketplace:update');
+    }
+  } catch (error) {
+    console.error('[RageRP marketplace] Action failed:', error);
+    marketplaceNotice(player, 'Операция отменена: не удалось сохранить данные.');
+    sendMarketplaceState(player, 'ragerp:marketplace:update');
+  }
+}
+
 function handleCommand(player, command) {
   const parts = String(command || '').trim().replace(/^\/+/, '').split(/\s+/);
   const name = (parts.shift() || '').toLowerCase();
@@ -7896,7 +8117,11 @@ mp.events.add('ragerp:client:ui-ready', (player) => {
 });
 
 function dealershipCatalogFor(player) {
-  const purchase = PersonalVehicles.purchaseState(purchasedVehiclesFor(getAccount(player)));
+  const account = getAccount(player);
+  const purchase = PersonalVehicles.purchaseState(
+    purchasedVehiclesFor(account),
+    marketplaceManager.reservedVehicleCountFor(account)
+  );
   return Dealership.VEHICLES.map((vehicle) =>
     PersonalVehicles.getVehicleConfig(vehicle.id)
       ? Object.assign({}, vehicle, {
@@ -7916,9 +8141,25 @@ function sendDealershipPurchaseResult(player, success, notice) {
   })]);
 }
 
+mp.events.add('ragerp:marketplace:request-open', (player) => {
+  if (!openPhones.has(player.id)) return;
+  closePhoneForJob(player);
+  openMarketplacePanel(player);
+});
+
+mp.events.add('ragerp:marketplace:action', (player, action, payload) => {
+  handleMarketplaceAction(player, action, payload);
+});
+
+mp.events.add('ragerp:marketplace:close', (player) => {
+  openMarketplaces.delete(player.id);
+  marketplaceActionCooldowns.delete(player.id);
+});
+
 mp.events.add('ragerp:garage:request-open', (player) => {
   if (!requireCharacter(player) || openGarages.has(player.id) ||
       openPhones.has(player.id) || openInventories.has(player.id) ||
+      openMarketplaces.has(player.id) ||
       openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
       openBusinesses.has(player.id) ||
       hudNotifications.has(player.id) ||
@@ -8017,6 +8258,7 @@ mp.events.add('ragerp:garage:store', (player) => {
 mp.events.add('ragerp:dealership:request-open', (player) => {
   if (!characterFor(player) || openDealerships.has(player.id) ||
       openPhones.has(player.id) || openInventories.has(player.id) ||
+      openMarketplaces.has(player.id) ||
       openFactionPanels.has(player.id) || openBusinesses.has(player.id) ||
       hudNotifications.has(player.id) ||
       !Dealership.isNearDealership(player.position, player.dimension)) {
@@ -8051,7 +8293,8 @@ mp.events.add('ragerp:dealership:purchase', (player, vehicleId, paymentMethod) =
     vehicleId,
     vehicles,
     paymentMethod,
-    character
+    character,
+    marketplaceManager.reservedVehicleCountFor(account)
   );
   if (quote.error) {
     const notices = {
@@ -8562,7 +8805,8 @@ mp.events.add('ragerp:business:action', (player, action, payload) => {
 mp.events.add('ragerp:inventory:request-open', (player) => {
   const character = characterFor(player);
   if (!character || player.dimension !== 0 || openPhones.has(player.id) ||
-      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openDealerships.has(player.id) || openMarketplaces.has(player.id) ||
+      openFactionPanels.has(player.id) ||
       openBusinesses.has(player.id) ||
       hudNotifications.has(player.id)) {
     message(player, 'Инвентарь сейчас недоступен.');
@@ -8676,6 +8920,7 @@ mp.events.add('ragerp:phone:request-open', (player) => {
     return;
   }
   if (openInventories.has(player.id) || openDealerships.has(player.id) ||
+      openMarketplaces.has(player.id) ||
       openFactionPanels.has(player.id) || openBusinesses.has(player.id)) {
     player.call('ragerp:phone:notice', ['Телефон сейчас недоступен.']);
     return;
@@ -8701,7 +8946,8 @@ function openCourierEmploymentOffer(player) {
     return false;
   }
   if (openInventories.has(player.id) || openDealerships.has(player.id) ||
-      openFactionPanels.has(player.id) || openBusinesses.has(player.id)) {
+      openMarketplaces.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id)) {
     message(player, 'Закрой текущее меню, чтобы открыть форму трудоустройства.');
     return false;
   }
@@ -8736,7 +8982,8 @@ function openTruckerEmploymentOffer(player) {
     return false;
   }
   if (openInventories.has(player.id) || openDealerships.has(player.id) ||
-      openFactionPanels.has(player.id) || openBusinesses.has(player.id)) {
+      openMarketplaces.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id)) {
     message(player, 'Закрой текущее меню, чтобы открыть форму трудоустройства.');
     return false;
   }
@@ -9109,6 +9356,7 @@ function refuelStateFor(player, context) {
 mp.events.add('ragerp:vehicle:service', (player) => {
   if (!characterFor(player) || player.dimension !== 0 ||
       openPhones.has(player.id) || openInventories.has(player.id) ||
+      openMarketplaces.has(player.id) ||
       openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
       openBusinesses.has(player.id) || openRefuelMenus.has(player.id)) return;
 
@@ -10362,6 +10610,8 @@ mp.events.add('playerQuit', (player) => {
       ensureStaticId(account), `Игрок отключился: ${player.name || 'Без имени'}.`);
   }
   openDealerships.delete(player.id);
+  openMarketplaces.delete(player.id);
+  marketplaceActionCooldowns.delete(player.id);
   openBusinesses.delete(player.id);
   openBusinessIds.delete(player.id);
   openBusinessTypes.delete(player.id);

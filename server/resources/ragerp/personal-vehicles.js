@@ -55,8 +55,12 @@ function nameForModel(model) {
   return vehicle ? vehicle.name : null;
 }
 
-function purchaseState(vehicles) {
-  const count = Array.isArray(vehicles) ? vehicles.length : 0;
+function purchaseState(vehicles, reservedCount) {
+  const ownedCount = Array.isArray(vehicles) ? vehicles.length : 0;
+  const reserved = Number.isSafeInteger(reservedCount) && reservedCount > 0
+    ? reservedCount
+    : 0;
+  const count = ownedCount + reserved;
   return {
     count,
     limit: LIMIT,
@@ -64,11 +68,11 @@ function purchaseState(vehicles) {
   };
 }
 
-function purchaseQuote(vehicleId, vehicles, paymentMethod, balances) {
+function purchaseQuote(vehicleId, vehicles, paymentMethod, balances, reservedCount) {
   const vehicle = getVehicleConfig(vehicleId);
   if (!vehicle) return { error: 'vehicle-not-purchasable' };
   if (!Array.isArray(vehicles)) return { error: 'invalid-vehicle-list' };
-  if (vehicles.length >= LIMIT) return { error: 'vehicle-limit' };
+  if (purchaseState(vehicles, reservedCount).count >= LIMIT) return { error: 'vehicle-limit' };
   if (paymentMethod !== 'cash' && paymentMethod !== 'bank') {
     return { error: 'invalid-payment-method' };
   }
