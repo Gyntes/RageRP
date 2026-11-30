@@ -15,6 +15,17 @@ const ITEM_DEFINITIONS = Object.freeze(Object.assign(Object.create(null), {
     maxStack: 5,
     icon: 'medkit'
   }),
+  adrenaline: Object.freeze({
+    id: 'adrenaline',
+    name: 'Адреналин',
+    description: 'При нокауте: 50% шанс подняться с 50 HP. Используется с экрана нокаута.',
+    type: 'consumable',
+    effect: 'adrenaline',
+    amount: 50,
+    weight: 0.1,
+    maxStack: 10,
+    icon: 'adrenaline'
+  }),
   armor_vest: Object.freeze({
     id: 'armor_vest',
     name: 'Бронежилет',

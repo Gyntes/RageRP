@@ -286,7 +286,7 @@
     }
     if (action === 'give_item') {
       fields.insertAdjacentHTML('beforeend',
-        '<label>Предмет<select name="itemId"><option value="medkit">Аптечка</option><option value="armor_vest">Бронежилет</option><option value="pistol">Пистолет</option><option value="carbine">Карабин</option></select></label>' +
+        '<label>Предмет<select name="itemId"><option value="medkit">Аптечка</option><option value="adrenaline">Адреналин</option><option value="armor_vest">Бронежилет</option><option value="pistol">Пистолет</option><option value="carbine">Карабин</option></select></label>' +
         '<label>Количество<input name="quantity" type="number" min="1" max="100" value="1" required></label>');
     }
     if (action === 'spectate' || action === 'teleport' || action === 'freeze' ||

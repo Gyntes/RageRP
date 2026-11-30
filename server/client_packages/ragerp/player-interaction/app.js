@@ -7,7 +7,8 @@
   const closeButton = document.getElementById('close-menu');
 
   const playerActions = [
-    { id: 'vehicle-passport', icon: 'ПТС', label: 'Показать ПТС' }
+    { id: 'vehicle-passport', icon: 'ПТС', label: 'Показать ПТС' },
+    { id: 'medical-treat', icon: '+35', label: 'Оказать помощь' }
   ];
   const vehicleActions = [
     { id: 'trunk', icon: '▣', label: 'Багажник' },

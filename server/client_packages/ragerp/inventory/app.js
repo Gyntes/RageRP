@@ -9,6 +9,7 @@
   const itemCatalog = Object.create(null);
   const iconMarkup = {
     medkit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v5h5v6h-5v5H9v-5H4V9h5z"/></svg>',
+    adrenaline: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 18 9-9m-3-3 6 6m-2-9 5 5-3 3-5-5zM4 20l-1 1m10-7 2 2"/></svg>',
     armour: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 4 4 2 4-2 4 3-2 13H6L4 7zM9 10h6M12 6v14"/></svg>',
     pistol: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h13l3 2-2 3h-5l-1 6H8l1-6H5zM16 8V5h4v3M5 10h8"/></svg>',
     carbine: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9h12l2-2h3v2h3v3h-6l-2 2H8l-1 3H4l1-4-3-1zM18 7V5h2v2"/></svg>',

@@ -23,6 +23,7 @@ const GasStations = require('./gas_stations');
 const Housing = require('./housing');
 const Reputation = require('./reputation');
 const JobSystem = require('./jobs');
+const Medical = require('./medical');
 
 const dataDirectory = path.join(__dirname, 'data');
 const accountsFile = path.join(dataDirectory, 'accounts.json');
@@ -60,6 +61,11 @@ const vehicleCallCooldowns = new Map();
 const mchsCallCooldowns = new Map();
 const mchsInspectionCooldowns = new Map();
 const mchsOperations = new Map();
+const medicalTreatmentCooldowns = new Map();
+const medicalDownedPlayers = new Map();
+const medicalIncidents = new Map();
+const medicalOperations = new Map();
+const medicalAdrenalineAttempts = new Map();
 const vehiclePassportShareRequests = new Map();
 const vehiclePassportShareCooldowns = new Map();
 const phoneCallCooldowns = new Map();
@@ -656,6 +662,7 @@ function useInventorySlot(player, inventory, slotIndex) {
   if (!stack) return { error: 'empty-slot' };
   const item = Inventory.ITEM_DEFINITIONS[stack.itemId];
   if (!item) return { error: 'invalid-item' };
+  if (item.effect === 'adrenaline') return { error: 'cannot-use' };
 
   if (item.type === 'weapon') {
     const result = Inventory.equipItem(inventory, slotIndex, item.equipSlot);
@@ -2576,10 +2583,12 @@ function isValidPosition(position) {
     Number.isFinite(position.z);
 }
 
-function spawnPlayer(player, character) {
-  const position = character && isValidPosition(character.position)
-    ? character.position
-    : spawnPoint;
+function spawnPlayer(player, character, positionOverride) {
+  const position = isValidPosition(positionOverride)
+    ? positionOverride
+    : character && isValidPosition(character.position)
+      ? character.position
+      : spawnPoint;
 
   if (character) {
     let appearance = normalizeAppearance(character.appearance);
@@ -2605,7 +2614,7 @@ function spawnPlayer(player, character) {
   }
 
   player.spawn(new mp.Vector3(position.x, position.y, position.z));
-  player.health = 100;
+  player.health = Medical.REVIVE_HEALTH;
   if (character) restoreInventoryWeapons(player, ensureCharacterInventory(character));
   if (character) publishNameTag(player);
 }
@@ -2894,6 +2903,14 @@ function isMchsMember(player) {
   return Boolean(membership && membership.id === 'mchs');
 }
 
+function isMedicalMember(player) {
+  const character = characterFor(player);
+  const membership = character
+    ? factionManager.membership(character, 'faction')
+    : null;
+  return Boolean(membership && membership.id === 'medical');
+}
+
 function isPoliceMember(player) {
   const character = characterFor(player);
   const membership = character
@@ -3077,8 +3094,523 @@ function notifyMchsMembers(text) {
   });
 }
 
+function medicalIncidentStateForClient(player) {
+  if (!isMedicalMember(player) || player.dimension !== 0) return [];
+  return Array.from(medicalIncidents.values(), (incident) => ({
+    id: incident.id,
+    patientName: incident.patientName,
+    position: incident.position
+  }));
+}
+
+function sendMedicalIncidentState(player) {
+  if (!player || !characterFor(player)) return;
+  player.call('ragerp:medical:incidents', [
+    JSON.stringify(medicalIncidentStateForClient(player))
+  ]);
+}
+
+function broadcastMedicalIncidentState() {
+  mp.players.forEach(sendMedicalIncidentState);
+}
+
+function notifyMedicalMembers(text) {
+  mp.players.forEach((player) => {
+    if (isMedicalMember(player)) message(player, text);
+  });
+}
+
+function removeMedicalIncidentForPatient(patientId) {
+  medicalAdrenalineAttempts.delete(patientId);
+  const patientState = medicalDownedPlayers.get(patientId);
+  if (!patientState || !patientState.incidentId) return false;
+
+  const incident = medicalIncidents.get(patientState.incidentId);
+  if (incident && incident.operationMedicId !== null) {
+    const operation = medicalOperations.get(incident.operationMedicId);
+    medicalOperations.delete(incident.operationMedicId);
+    if (operation && mp.players.exists(operation.medic)) {
+      operation.medic.call('ragerp:medical:defib:result', [
+        JSON.stringify({ success: false, message: 'Вызов завершён.' })
+      ]);
+    }
+  }
+  medicalIncidents.delete(patientState.incidentId);
+  patientState.incidentId = null;
+  broadcastMedicalIncidentState();
+  return true;
+}
+
+function updateMedicalDownedScreen(player, status, notice) {
+  const patientState = medicalDownedPlayers.get(player.id);
+  if (!patientState) return;
+  const character = characterFor(player);
+  const inventory = character ? ensureCharacterInventory(character) : null;
+  const adrenalineAttempt = medicalAdrenalineAttempts.get(player.id);
+  player.call('ragerp:medical:downed-state', [JSON.stringify({
+    status,
+    notice: notice || '',
+    remainingMs: Math.max(0, patientState.respawnAt - Date.now()),
+    hasIncident: Boolean(patientState.incidentId),
+    adrenalineCount: inventory ? Inventory.countItems(inventory, 'adrenaline') : 0,
+    injectionRemainingMs: adrenalineAttempt
+      ? Math.max(0, adrenalineAttempt.completesAt - Date.now())
+      : 0
+  })]);
+}
+
+function beginMedicalAdrenalineUse(player) {
+  const patientState = medicalDownedPlayers.get(player.id);
+  const account = getAccount(player);
+  const character = account && account.character;
+  if (!patientState || !character || player.dimension !== 0 ||
+      Number(player.health) > 0) {
+    return;
+  }
+
+  const now = Date.now();
+  if (now >= patientState.respawnAt) {
+    respawnDownedPlayerAtHospital(player);
+    return;
+  }
+  if (medicalAdrenalineAttempts.has(player.id)) {
+    updateMedicalDownedScreen(player, 'injecting');
+    return;
+  }
+  if (now + Medical.ADRENALINE_INJECTION_MS >= patientState.respawnAt) {
+    updateMedicalDownedScreen(
+      player,
+      patientState.incidentId ? 'waiting' : 'downed',
+      'Скоро тебя отправят в ЦГБ №7; дождись завершения таймера.'
+    );
+    return;
+  }
+
+  const incident = patientState.incidentId
+    ? medicalIncidents.get(patientState.incidentId)
+    : null;
+  if (incident && incident.operationMedicId !== null) {
+    updateMedicalDownedScreen(
+      player,
+      'waiting',
+      'Врач уже проводит реанимацию; дождись результата.'
+    );
+    return;
+  }
+
+  const inventory = ensureCharacterInventory(character);
+  const attempt = Medical.prepareAdrenalineAttempt({
+    isDowned: true,
+    roll: Math.random(),
+    inventory
+  });
+  if (attempt.error) {
+    updateMedicalDownedScreen(
+      player,
+      patientState.incidentId ? 'waiting' : 'downed',
+      attempt.error === 'no-adrenaline'
+        ? 'У тебя нет адреналина в инвентаре.'
+        : 'Не удалось начать укол адреналина.'
+    );
+    return;
+  }
+
+  const previousInventory = character.inventory;
+  character.inventory = attempt.inventory;
+  try {
+    saveAccounts();
+  } catch (error) {
+    character.inventory = previousInventory;
+    console.error('[RageRP medical] Could not save adrenaline use:', error);
+    updateMedicalDownedScreen(
+      player,
+      patientState.incidentId ? 'waiting' : 'downed',
+      'Не удалось сохранить использование адреналина; предмет возвращён.'
+    );
+    return;
+  }
+
+  medicalAdrenalineAttempts.set(player.id, {
+    player,
+    success: attempt.success,
+    completesAt: now + Medical.ADRENALINE_INJECTION_MS
+  });
+  setTimeout(
+    () => finishExpiredMedicalAdrenalineAttempts(Date.now()),
+    Medical.ADRENALINE_INJECTION_MS
+  );
+  updateMedicalDownedScreen(player, 'injecting');
+}
+
+function finishExpiredMedicalAdrenalineAttempts(now) {
+  for (const [playerId, attempt] of medicalAdrenalineAttempts) {
+    if (now < attempt.completesAt) continue;
+    const player = attempt.player;
+    const patientState = medicalDownedPlayers.get(playerId);
+    if (!patientState || !mp.players.exists(player)) {
+      medicalAdrenalineAttempts.delete(playerId);
+      continue;
+    }
+    if (Number(player.health) > 0) {
+      medicalAdrenalineAttempts.delete(playerId);
+      removeMedicalIncidentForPatient(playerId);
+      medicalDownedPlayers.delete(playerId);
+      player.call('ragerp:medical:close', []);
+      updateHud(player);
+      continue;
+    }
+    if (!attempt.success) {
+      medicalAdrenalineAttempts.delete(playerId);
+      updateMedicalDownedScreen(
+        player,
+        patientState.incidentId ? 'waiting' : 'downed',
+        'Адреналин не подействовал. Предмет израсходован.'
+      );
+      message(player, 'Адреналин не подействовал. Попробуй вызвать медиков.');
+      continue;
+    }
+
+    const account = getAccount(player);
+    const character = account && account.character;
+    if (!character) {
+      medicalAdrenalineAttempts.delete(playerId);
+      updateMedicalDownedScreen(
+        player,
+        patientState.incidentId ? 'waiting' : 'downed',
+        'Не удалось завершить укол адреналина.'
+      );
+      continue;
+    }
+
+    const previousPosition = character.position
+      ? Object.assign({}, character.position)
+      : null;
+    const revivePosition = Object.assign({}, patientState.position);
+    character.position = revivePosition;
+    try {
+      saveAccounts();
+      spawnPlayer(player, character, revivePosition);
+      player.health = Medical.ADRENALINE_REVIVE_HEALTH;
+    } catch (error) {
+      if (Number(player.health) > 0) {
+        player.health = Medical.ADRENALINE_REVIVE_HEALTH;
+        console.error('[RageRP medical] Adrenaline revival spawned with partial state:', error);
+      } else {
+        character.position = previousPosition;
+        try {
+          saveAccounts();
+        } catch (rollbackError) {
+          console.error('[RageRP medical] Could not roll back a failed adrenaline revival:', rollbackError);
+        }
+        console.error('[RageRP medical] Could not complete an adrenaline revival:', error);
+        medicalAdrenalineAttempts.delete(playerId);
+        updateMedicalDownedScreen(
+          player,
+          patientState.incidentId ? 'waiting' : 'downed',
+          'Не удалось завершить укол. Адреналин израсходован.'
+        );
+        continue;
+      }
+    }
+
+    medicalAdrenalineAttempts.delete(playerId);
+    removeMedicalIncidentForPatient(playerId);
+    medicalDownedPlayers.delete(playerId);
+    player.call('ragerp:medical:close', []);
+    updateHud(player);
+    message(player, 'Адреналин подействовал. Ты восстановил 50 HP.');
+  }
+}
+
+function respawnDownedPlayerAtHospital(player) {
+  const patientState = medicalDownedPlayers.get(player.id);
+  const account = getAccount(player);
+  const character = account && account.character;
+  if (!patientState || !character) return false;
+
+  medicalAdrenalineAttempts.delete(player.id);
+  const previousPosition = character.position
+    ? Object.assign({}, character.position)
+    : null;
+  character.position = Object.assign({}, Medical.HOSPITAL_POSITION);
+  try {
+    saveAccounts();
+  } catch (error) {
+    character.position = previousPosition;
+    patientState.respawnAt = Date.now() + 5000;
+    console.error('[RageRP medical] Could not save hospital respawn:', error);
+    const notice = 'Не удалось сохранить отправку в ЦГБ №7; повторяем попытку.';
+    message(player, notice);
+    updateMedicalDownedScreen(player, patientState.incidentId ? 'waiting' : 'downed', notice);
+    return false;
+  }
+
+  try {
+    spawnPlayer(player, character, Medical.HOSPITAL_POSITION);
+  } catch (error) {
+    character.position = previousPosition;
+    patientState.respawnAt = Date.now() + 5000;
+    try {
+      saveAccounts();
+    } catch (rollbackError) {
+      console.error('[RageRP medical] Could not roll back hospital respawn:', rollbackError);
+    }
+    console.error('[RageRP medical] Could not spawn a patient at the hospital:', error);
+    const notice = 'Не удалось отправить тебя в ЦГБ №7; повторяем попытку.';
+    message(player, notice);
+    updateMedicalDownedScreen(player, patientState.incidentId ? 'waiting' : 'downed', notice);
+    return false;
+  }
+
+  removeMedicalIncidentForPatient(player.id);
+  medicalDownedPlayers.delete(player.id);
+  medicalOperations.forEach((operation, medicId) => {
+    if (operation.patientId === player.id) medicalOperations.delete(medicId);
+  });
+  player.call('ragerp:medical:close', []);
+  updateHud(player);
+  message(player, 'Ты отправлен в ЦГБ №7.');
+  return true;
+}
+
+function respawnExpiredMedicalPatients(now) {
+  medicalDownedPlayers.forEach((patientState, playerId) => {
+    const player = patientState.player;
+    if (!mp.players.exists(player)) {
+      removeMedicalIncidentForPatient(playerId);
+      medicalDownedPlayers.delete(playerId);
+      return;
+    }
+    if (now >= patientState.respawnAt) respawnDownedPlayerAtHospital(player);
+  });
+}
+
 function formatMchsPosition(position) {
   return `${Math.round(position.x)}, ${Math.round(position.y)}`;
+}
+
+function handleMedicalDownedAction(player, action) {
+  const patientState = medicalDownedPlayers.get(player.id);
+  if (!patientState || !characterFor(player) || player.dimension !== 0 ||
+      !['call-ambulance', 'hospital', 'use-adrenaline'].includes(action)) {
+    return;
+  }
+
+  const now = Date.now();
+  if (now >= patientState.respawnAt) {
+    respawnDownedPlayerAtHospital(player);
+    return;
+  }
+  if (action === 'use-adrenaline') {
+    beginMedicalAdrenalineUse(player);
+    return;
+  }
+  if (action === 'hospital') {
+    updateMedicalDownedScreen(player, patientState.incidentId ? 'waiting' : 'downed');
+    return;
+  }
+  if (patientState.incidentId) {
+    updateMedicalDownedScreen(player, 'waiting');
+    message(player, 'Вызов скорой уже отправлен.');
+    return;
+  }
+  if (medicalIncidents.size >= 64) {
+    const notice = 'Диспетчерская ЦГБ №7 сейчас перегружена.';
+    message(player, notice);
+    updateMedicalDownedScreen(player, 'downed', notice);
+    return;
+  }
+
+  const account = getAccount(player);
+  const character = account && account.character;
+  if (!character) return;
+  const incidentId = crypto.randomBytes(12).toString('hex');
+  const incident = {
+    id: incidentId,
+    patientId: player.id,
+    patientName: `${character.firstName} ${character.lastName}`,
+    position: Object.assign({}, patientState.position),
+    operationMedicId: null
+  };
+  patientState.incidentId = incidentId;
+  medicalIncidents.set(incidentId, incident);
+  message(player, 'Вызов скорой передан диспетчеру ЦГБ №7.');
+  notifyMedicalMembers(
+    `Вызов скорой: ${incident.patientName}, координаты ${formatMchsPosition(incident.position)}.`
+  );
+  updateMedicalDownedScreen(player, 'waiting');
+  broadcastMedicalIncidentState();
+}
+
+function beginMedicalResuscitation(player, incidentId) {
+  if (typeof incidentId !== 'string' || !/^[a-f0-9]{24}$/i.test(incidentId) ||
+      !characterFor(player) || !isMedicalMember(player) ||
+      player.dimension !== 0 || player.vehicle || Number(player.health) <= 0 ||
+      openPhones.has(player.id) || openInventories.has(player.id) ||
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id) || hudNotifications.has(player.id)) {
+    return;
+  }
+
+  const incident = medicalIncidents.get(incidentId);
+  const patientState = incident && medicalDownedPlayers.get(incident.patientId);
+  if (!incident || !patientState || !mp.players.exists(patientState.player)) {
+    message(player, 'Этот вызов уже завершён или истёк.');
+    return;
+  }
+  if (Date.now() >= patientState.respawnAt) {
+    respawnDownedPlayerAtHospital(patientState.player);
+    return;
+  }
+  if (incident.operationMedicId !== null) {
+    message(player, 'Другой сотрудник уже проводит реанимацию.');
+    return;
+  }
+  if (medicalAdrenalineAttempts.has(incident.patientId)) {
+    message(player, 'Пациент проходит укол адреналина. Дождись его результата.');
+    return;
+  }
+  if (patientState.player.health > 0) {
+    removeMedicalIncidentForPatient(incident.patientId);
+    medicalDownedPlayers.delete(incident.patientId);
+    patientState.player.call('ragerp:medical:close', []);
+    updateHud(patientState.player);
+    message(player, 'Пациент больше не нуждается в реанимации.');
+    return;
+  }
+  if (distanceSquared(player.position, incident.position) >
+      Medical.TREATMENT_RADIUS * Medical.TREATMENT_RADIUS) {
+    message(player, 'Подойди к пациенту ближе.');
+    return;
+  }
+
+  const startedAt = Date.now();
+  const operation = {
+    incidentId,
+    patientId: incident.patientId,
+    medic: player,
+    startedAt,
+    delayMs: 1800 + Math.floor(Math.random() * 1800),
+    windowMs: 600
+  };
+  incident.operationMedicId = player.id;
+  medicalOperations.set(player.id, operation);
+  player.call('ragerp:medical:defib:start', [JSON.stringify({
+    incidentId,
+    patientName: incident.patientName,
+    delayMs: operation.delayMs,
+    windowMs: operation.windowMs,
+    elapsedMs: Date.now() - startedAt
+  })]);
+}
+
+function finishMedicalResuscitation(player, operation, success, messageText) {
+  medicalOperations.delete(player.id);
+  const incident = medicalIncidents.get(operation.incidentId);
+  if (incident && incident.operationMedicId === player.id) {
+    incident.operationMedicId = null;
+  }
+  player.call('ragerp:medical:defib:result', [JSON.stringify({
+    success,
+    message: messageText
+  })]);
+}
+
+function handleMedicalDefibrillatorShock(player) {
+  const operation = medicalOperations.get(player.id);
+  if (!operation) return;
+  const incident = medicalIncidents.get(operation.incidentId);
+  const patientState = incident && medicalDownedPlayers.get(operation.patientId);
+  const elapsedMs = Date.now() - operation.startedAt;
+  if (!incident || !patientState ||
+      incident.operationMedicId !== player.id ||
+      !mp.players.exists(patientState.player) ||
+      !isMedicalMember(player) || player.dimension !== 0 || player.vehicle ||
+      distanceSquared(player.position, incident.position) >
+        Medical.TREATMENT_RADIUS * Medical.TREATMENT_RADIUS ||
+      !Medical.shockTimingSucceeded(elapsedMs, operation.delayMs, operation.windowMs)) {
+    finishMedicalResuscitation(
+      player,
+      operation,
+      false,
+      'Разряд не попал в нужный ритм. Подойди к пациенту и попробуй снова.'
+    );
+    return;
+  }
+  if (patientState.player.health > 0) {
+    finishMedicalResuscitation(player, operation, false, 'Пациент больше не нуждается в реанимации.');
+    removeMedicalIncidentForPatient(operation.patientId);
+    medicalDownedPlayers.delete(operation.patientId);
+    patientState.player.call('ragerp:medical:close', []);
+    updateHud(patientState.player);
+    return;
+  }
+
+  const medicAccount = getAccount(player);
+  const patientAccount = getAccount(patientState.player);
+  const medicCharacter = medicAccount && medicAccount.character;
+  const patientCharacter = patientAccount && patientAccount.character;
+  if (!medicCharacter || !patientCharacter ||
+      !Number.isSafeInteger(medicCharacter.cash) || medicCharacter.cash < 0 ||
+      !Number.isSafeInteger(medicCharacter.cash + 1000)) {
+    finishMedicalResuscitation(player, operation, false, 'Не удалось начислить вознаграждение.');
+    return;
+  }
+
+  const previousCash = medicCharacter.cash;
+  const previousPosition = patientCharacter.position
+    ? Object.assign({}, patientCharacter.position)
+    : null;
+  const patientPosition = Object.assign({}, patientState.position);
+  const now = Date.now();
+  medicCharacter.cash += 1000;
+  patientCharacter.position = patientPosition;
+  try {
+    saveAccounts();
+    spawnPlayer(patientState.player, patientCharacter, patientPosition);
+  } catch (error) {
+    if (Number(patientState.player.health) > 0) {
+      patientState.player.health = Medical.REVIVE_HEALTH;
+      console.error('[RageRP medical] Revival spawned the patient with partial state:', error);
+    } else {
+      medicCharacter.cash = previousCash;
+      patientCharacter.position = previousPosition;
+      try {
+        saveAccounts();
+      } catch (rollbackError) {
+        console.error('[RageRP medical] Could not roll back a failed revival:', rollbackError);
+      }
+      console.error('[RageRP medical] Could not complete a revival:', error);
+      finishMedicalResuscitation(
+        player,
+        operation,
+        false,
+        'Не удалось завершить реанимацию. Попробуй снова.'
+      );
+      return;
+    }
+  }
+
+  medicalOperations.delete(player.id);
+  medicalIncidents.delete(operation.incidentId);
+  medicalDownedPlayers.delete(operation.patientId);
+  patientState.player.call('ragerp:medical:close', []);
+  updateHud(player);
+  updateHud(patientState.player);
+  message(player, 'Реанимация успешна. Получено вознаграждение: 1 000 ₽.');
+  message(patientState.player, 'Тебя реанимировали сотрудники ЦГБ №7. Здоровье восстановлено до 100%.');
+  player.call('ragerp:medical:defib:result', [JSON.stringify({
+    success: true,
+    message: 'Вы успешно провели реанимацию.'
+  })]);
+  Admin.recordLog(
+    'item_transfer',
+    'medical_revive',
+    ensureStaticId(medicAccount),
+    ensureStaticId(patientAccount),
+    `ЦГБ №7: реанимация успешна; выплата 1 000 ₽; ${new Date(now).toISOString()}.`
+  );
+  broadcastMedicalIncidentState();
 }
 
 function handleMchsCall(player, args) {
@@ -4905,7 +5437,7 @@ function handleCommand(player, command) {
     if (!/^\d{3}-\d{3}$/.test(targetStaticId) ||
         !Inventory.ITEM_DEFINITIONS[itemId] ||
         !Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
-      message(player, 'Использование: /inventorygive <статик ID> <medkit|armor_vest|pistol|carbine|lockpick> <1–100>.');
+      message(player, 'Использование: /inventorygive <статик ID> <medkit|adrenaline|armor_vest|pistol|carbine|lockpick> <1–100>.');
       return;
     }
 
@@ -5296,6 +5828,7 @@ mp.events.add('playerReady', async (player) => {
 
   ensureStarterVehicle(account);
   spawnPlayer(player, character);
+  sendMedicalIncidentState(player);
   const staticId = ensureStaticId(account);
   const resumedPoliceState = policeManager.resumeCharacter(
     staticId,
@@ -6147,6 +6680,18 @@ mp.events.add('ragerp:inventory:quick-use', (player, quickSlot) => {
 });
 
 mp.events.add('playerDamage', (player) => {
+  const attempt = medicalAdrenalineAttempts.get(player.id);
+  if (attempt) {
+    medicalAdrenalineAttempts.delete(player.id);
+    const patientState = medicalDownedPlayers.get(player.id);
+    if (patientState) {
+      updateMedicalDownedScreen(
+        player,
+        patientState.incidentId ? 'waiting' : 'downed',
+        'Укол прерван из-за полученного урона. Адреналин израсходован.'
+      );
+    }
+  }
   updateInventoryClient(player);
 });
 
@@ -6444,6 +6989,102 @@ mp.events.add('ragerp:vehicle-passport:share-to', (player, targetId) => {
     return;
   }
   requestVehiclePassportShare(player, target);
+});
+
+mp.events.add('ragerp:medical:treat', (player, targetId) => {
+  if (!Number.isSafeInteger(targetId) || targetId < 0 ||
+      !characterFor(player) || player.dimension !== 0 ||
+      openPhones.has(player.id) || openInventories.has(player.id) ||
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id) || hudNotifications.has(player.id)) {
+    return;
+  }
+
+  const cooldownUntil = medicalTreatmentCooldowns.get(player.id) || 0;
+  if (Date.now() < cooldownUntil) return;
+  medicalTreatmentCooldowns.set(player.id, Date.now() + 1000);
+
+  const nearbyTarget = onlinePhonePlayers().find((entry) =>
+    entry.player.id === targetId
+  );
+  if (!nearbyTarget || nearbyTarget.player === player ||
+      nearbyTarget.player.dimension !== player.dimension ||
+      distanceSquared(player.position, nearbyTarget.player.position) >
+        Medical.TREATMENT_RADIUS * Medical.TREATMENT_RADIUS) {
+    message(player, 'Игрок должен находиться рядом, не дальше 3 метров.');
+    return;
+  }
+
+  const account = getAccount(player);
+  const targetAccount = getAccount(nearbyTarget.player);
+  const character = account && account.character;
+  const targetCharacter = targetAccount && targetAccount.character;
+  if (!character || !targetCharacter) return;
+
+  const membership = factionManager.membership(character, 'faction');
+  const treatment = Medical.prepareTreatment({
+    isMedicalStaff: Boolean(membership && membership.id === 'medical'),
+    distanceSquared: distanceSquared(player.position, nearbyTarget.player.position),
+    targetHealth: nearbyTarget.player.health,
+    inventory: ensureCharacterInventory(character)
+  });
+  if (treatment.error) {
+    const notices = {
+      'not-medical-staff': 'Оказывать медицинскую помощь может только сотрудник Минздрава.',
+      'target-too-far': 'Игрок должен находиться рядом, не дальше 3 метров.',
+      'target-unavailable': 'Нельзя оказать помощь этому игроку.',
+      'health-full': 'У игрока нет необходимости в лечении.',
+      'no-medkit': 'Для лечения нужна аптечка.'
+    };
+    message(player, notices[treatment.error] || 'Не удалось оказать медицинскую помощь.');
+    return;
+  }
+
+  const previousInventory = character.inventory;
+  const previousHealth = nearbyTarget.player.health;
+  character.inventory = treatment.inventory;
+  nearbyTarget.player.health = treatment.healthAfter;
+  try {
+    saveAccounts();
+  } catch (error) {
+    character.inventory = previousInventory;
+    nearbyTarget.player.health = previousHealth;
+    console.error('[RageRP medical] Could not save treatment state:', error);
+    message(player, 'Не удалось сохранить лечение; аптечка возвращена.');
+    return;
+  }
+
+  updateInventoryClient(player);
+  updateHud(nearbyTarget.player);
+  message(player, `Ты оказал помощь: восстановлено ${treatment.healthRestored} HP.`);
+  message(nearbyTarget.player, `${character.firstName} ${character.lastName} оказал тебе помощь.`);
+  Admin.recordLog(
+    'item_transfer',
+    'medical_treatment',
+    ensureStaticId(account),
+    ensureStaticId(targetAccount),
+    `Минздрав: восстановлено ${treatment.healthRestored} HP; использована 1 аптечка.`
+  );
+});
+
+mp.events.add('ragerp:medical:downed-action', (player, action) => {
+  handleMedicalDownedAction(player, action);
+});
+
+mp.events.add('ragerp:medical:interact', (player, incidentId) => {
+  beginMedicalResuscitation(player, incidentId);
+});
+
+mp.events.add('ragerp:medical:defib:shock', (player, incidentId) => {
+  const operation = medicalOperations.get(player.id);
+  if (!operation || operation.incidentId !== incidentId) return;
+  handleMedicalDefibrillatorShock(player);
+});
+
+mp.events.add('ragerp:medical:defib:cancel', (player, incidentId) => {
+  const operation = medicalOperations.get(player.id);
+  if (!operation || operation.incidentId !== incidentId) return;
+  finishMedicalResuscitation(player, operation, false, 'Реанимация прервана.');
 });
 
 function refuelVehicleName(model) {
@@ -7588,8 +8229,46 @@ mp.events.add('playerDeath', (player) => {
   if (housingSessions.has(player.id)) {
     exitHousing(player, 'Ты покинул квартиру после смерти.');
   }
-  if (!adminFlyingPlayers.delete(player.id)) return;
-  player.call('ragerp:admin:fly', [false]);
+  if (adminFlyingPlayers.delete(player.id)) {
+    player.call('ragerp:admin:fly', [false]);
+  }
+  if (!account || !account.character || player.dimension !== 0 ||
+      !isValidPosition(player.position)) {
+    return;
+  }
+  if (medicalDownedPlayers.has(player.id)) {
+    if (medicalAdrenalineAttempts.has(player.id)) {
+      medicalAdrenalineAttempts.delete(player.id);
+      const state = medicalDownedPlayers.get(player.id);
+      updateMedicalDownedScreen(
+        player,
+        state.incidentId ? 'waiting' : 'downed',
+        'Укол прерван: персонаж погиб. Адреналин израсходован.'
+      );
+    }
+    return;
+  }
+
+  const now = Date.now();
+  const patientState = {
+    player,
+    position: {
+      x: Number(player.position.x),
+      y: Number(player.position.y),
+      z: Number(player.position.z)
+    },
+    respawnAt: now + Medical.DOWNED_TIMEOUT_MS,
+    incidentId: null
+  };
+  medicalDownedPlayers.set(player.id, patientState);
+  player.call('ragerp:medical:downed', [JSON.stringify({
+    name: `${account.character.firstName} ${account.character.lastName}`,
+    remainingMs: Medical.DOWNED_TIMEOUT_MS,
+    adrenalineCount: Inventory.countItems(
+      ensureCharacterInventory(account.character),
+      'adrenaline'
+    )
+  })]);
 });
 
 mp.events.add('playerQuit', (player) => {
@@ -7625,6 +8304,22 @@ mp.events.add('playerQuit', (player) => {
   broadcastAdminVehicleState();
   adminFlyingPlayers.delete(player.id);
   mchsOperations.delete(player.id);
+  medicalTreatmentCooldowns.delete(player.id);
+  medicalAdrenalineAttempts.delete(player.id);
+  const medicalOperation = medicalOperations.get(player.id);
+  if (medicalOperation) {
+    const incident = medicalIncidents.get(medicalOperation.incidentId);
+    if (incident && incident.operationMedicId === player.id) {
+      incident.operationMedicId = null;
+    }
+    medicalOperations.delete(player.id);
+  }
+  if (medicalDownedPlayers.has(player.id)) {
+    removeMedicalIncidentForPatient(player.id);
+    medicalDownedPlayers.delete(player.id);
+  } else if (medicalOperation) {
+    broadcastMedicalIncidentState();
+  }
   const account = getAccount(player);
   if (account) {
     const staticId = ensureStaticId(account);
@@ -7783,6 +8478,28 @@ setInterval(() => {
 
 setInterval(updateVoiceRoutes, 1000);
 setInterval(updateVehicleFuel, 1000);
+setInterval(() => {
+  const now = Date.now();
+  respawnExpiredMedicalPatients(now);
+  finishExpiredMedicalAdrenalineAttempts(now);
+  for (const [medicId, operation] of medicalOperations) {
+    if (now - operation.startedAt < operation.delayMs + operation.windowMs + 800) continue;
+    if (mp.players.exists(operation.medic)) {
+      finishMedicalResuscitation(
+        operation.medic,
+        operation,
+        false,
+        'Время для разряда истекло. Попробуй снова.'
+      );
+    } else {
+      medicalOperations.delete(medicId);
+      const incident = medicalIncidents.get(operation.incidentId);
+      if (incident && incident.operationMedicId === medicId) {
+        incident.operationMedicId = null;
+      }
+    }
+  }
+}, 1000);
 setInterval(() => {
   const now = Date.now();
   for (const [staticId, startedAt] of mchsCallCooldowns) {

@@ -32,6 +32,11 @@ let phoneCallVoice3dCaptured = false;
 let inventoryBrowser = null;
 let inventoryOpen = false;
 let inventoryBootstrap = null;
+let medicalBrowser = null;
+let medicalBrowserReady = false;
+let medicalOpen = false;
+let medicalMode = '';
+let medicalPayload = null;
 let dealershipBrowser = null;
 let dealershipOpen = false;
 let dealershipBootstrap = null;
@@ -55,6 +60,7 @@ let dealershipBlip = null;
 let garageMarker = null;
 let garageBlip = null;
 const mchsIncidents = new Map();
+const medicalIncidents = new Map();
 let courierRoute = null;
 let courierMarker = null;
 let courierBlip = null;
@@ -458,7 +464,7 @@ function setHudVisible(visible) {
   hudVisible = Boolean(visible) && clientSettings.general.showHud;
   executeHud('setVisible', hudVisible);
   if (phoneOpen || inventoryOpen || dealershipOpen || factionsOpen || businessOpen ||
-      registrationOpen || settingsOpen) return;
+      registrationOpen || settingsOpen || medicalOpen) return;
 
   if (hudVisible) {
     mp.game.ui.displayHud(false);
@@ -970,6 +976,75 @@ function executeInventory(method, payload) {
   inventoryBrowser.execute(
     `window.ragerpInventory && window.ragerpInventory.${method}(${JSON.stringify(payload)})`
   );
+}
+
+function executeMedical(method, payload) {
+  if (!medicalBrowser || !medicalOpen || !medicalBrowserReady) return;
+  medicalBrowser.execute(
+    `window.ragerpMedical && window.ragerpMedical.${method}(${JSON.stringify(payload)})`
+  );
+}
+
+function parseMedicalPayload(payload, label) {
+  if (typeof payload !== 'string' || payload.length > 4000) {
+    console.error(`[RageRP medical] Invalid ${label} payload.`);
+    return null;
+  }
+  try {
+    return JSON.parse(payload);
+  } catch (error) {
+    console.error(`[RageRP medical] Could not parse ${label} payload:`, error);
+    return null;
+  }
+}
+
+function openMedicalUi(mode, payload) {
+  medicalMode = mode;
+  medicalPayload = payload;
+  if (medicalOpen) {
+    if (medicalBrowserReady) {
+      executeMedical(mode === 'downed' ? 'showDowned' : 'showDefib', payload);
+    }
+    return;
+  }
+
+  if (playerInteractionOpen) closePlayerInteraction();
+  if (phoneOpen) closePhone(true);
+  if (inventoryOpen) closeInventory(true);
+  if (garageOpen) closeGarage(true);
+  if (dealershipOpen) closeDealership(true);
+  if (businessOpen) closeBusiness(true);
+  if (factionsOpen) closeFactions(true);
+  if (radioOpen) closeRadioWheel();
+  if (adminOpen) closeAdmin(true);
+  if (settingsOpen) closeSettings();
+
+  medicalBrowserReady = false;
+  medicalBrowser = mp.browsers.new('package://ragerp/medical/index.html?v=20261130-04');
+  medicalOpen = true;
+  setHudVisible(false);
+  mp.gui.cursor.show(true, true);
+  mp.gui.chat.show(false);
+  updateVoiceChatMute();
+  mp.game.ui.displayHud(false);
+  mp.game.ui.displayRadar(false);
+}
+
+function closeMedicalUi() {
+  if (medicalBrowser) {
+    medicalBrowser.destroy();
+    medicalBrowser = null;
+  }
+  medicalBrowserReady = false;
+  medicalOpen = false;
+  medicalMode = '';
+  medicalPayload = null;
+  mp.gui.cursor.show(false, false);
+  mp.gui.chat.show(clientSettings.media.showChat);
+  updateVoiceChatMute();
+  mp.game.ui.displayHud(true);
+  mp.game.ui.displayRadar(clientSettings.general.showRadar);
+  if (hudBrowser) setHudVisible(true);
 }
 
 function openDealership(payload) {
@@ -2018,6 +2093,89 @@ function setMchsIncidentState(payload) {
   });
 }
 
+function clearMedicalIncidents() {
+  medicalIncidents.forEach((incident) => {
+    if (incident.marker) incident.marker.destroy();
+    if (incident.blip) incident.blip.destroy();
+  });
+  medicalIncidents.clear();
+}
+
+function setMedicalIncidentState(payload) {
+  if (typeof payload !== 'string' || payload.length > 50000) {
+    console.error('[RageRP medical] Invalid incident state payload.');
+    return;
+  }
+
+  let incidents;
+  try {
+    incidents = JSON.parse(payload);
+  } catch (error) {
+    console.error('[RageRP medical] Could not parse incident state:', error);
+    return;
+  }
+  if (!Array.isArray(incidents) || incidents.length > 64) {
+    console.error('[RageRP medical] Incident state has an invalid shape.');
+    return;
+  }
+
+  const normalized = [];
+  const ids = new Set();
+  for (const incident of incidents) {
+    const position = incident && incident.position;
+    const valid = incident && typeof incident.id === 'string' &&
+      /^[a-f0-9]{24}$/i.test(incident.id) &&
+      !ids.has(incident.id) &&
+      typeof incident.patientName === 'string' &&
+      incident.patientName.length > 0 &&
+      position &&
+      [position.x, position.y, position.z].every((value) =>
+        Number.isFinite(Number(value))
+      ) &&
+      Math.abs(Number(position.x)) <= 10000 &&
+      Math.abs(Number(position.y)) <= 10000 &&
+      Math.abs(Number(position.z)) <= 1000;
+    if (!valid) {
+      console.error('[RageRP medical] Ignored malformed incident state.');
+      return;
+    }
+
+    ids.add(incident.id);
+    normalized.push({
+      id: incident.id,
+      patientName: incident.patientName.slice(0, 80),
+      position: {
+        x: Number(position.x),
+        y: Number(position.y),
+        z: Number(position.z)
+      }
+    });
+  }
+
+  clearMedicalIncidents();
+  normalized.forEach((incident) => {
+    const worldPosition = new mp.Vector3(
+      incident.position.x,
+      incident.position.y,
+      incident.position.z
+    );
+    incident.marker = mp.markers.new(1, worldPosition, 1.4, {
+      bobUpAndDown: true,
+      color: [72, 196, 255, 190],
+      dimension: 0,
+      visible: true
+    });
+    incident.blip = mp.blips.new(153, worldPosition, {
+      color: 3,
+      dimension: 0,
+      name: `ЦГБ №7 · ${incident.patientName}`,
+      scale: 0.9,
+      shortRange: true
+    });
+    medicalIncidents.set(incident.id, incident);
+  });
+}
+
 function setHousingState(payload) {
   if (typeof payload !== 'string' || payload.length > 2000) {
     console.error('[RageRP housing] Invalid housing state payload.');
@@ -2097,6 +2255,22 @@ function nearestMchsIncident(maxDistance) {
   let nearest = null;
   let nearestDistance = Infinity;
   mchsIncidents.forEach((incident) => {
+    const distance = distanceSquaredBetween(localPosition, incident.position);
+    if (distance <= maxDistanceSquared && distance < nearestDistance) {
+      nearest = incident;
+      nearestDistance = distance;
+    }
+  });
+  return nearest;
+}
+
+function nearestMedicalIncident(maxDistance) {
+  if (!mp.players.local || mp.players.local.dimension !== 0) return null;
+  const localPosition = mp.players.local.position;
+  const maxDistanceSquared = maxDistance * maxDistance;
+  let nearest = null;
+  let nearestDistance = Infinity;
+  medicalIncidents.forEach((incident) => {
     const distance = distanceSquaredBetween(localPosition, incident.position);
     if (distance <= maxDistanceSquared && distance < nearestDistance) {
       nearest = incident;
@@ -2303,7 +2477,7 @@ function isClientKeyBound(action, keyCode) {
 function canUseLocalAction() {
   return !radioOpen && !registrationOpen && !settingsOpen && !adminOpen &&
     !phoneOpen && !inventoryOpen && !dealershipOpen && !businessOpen && !playerInteractionOpen &&
-    !hudNotificationOpen;
+    !hudNotificationOpen && !medicalOpen;
 }
 
 function toggleHudVisibility() {
@@ -2338,7 +2512,7 @@ function isChatInputAvailable() {
   return clientSettings.media.showChat &&
     !radioOpen && !registrationOpen && !settingsOpen && !dealershipOpen && !businessOpen &&
     !adminOpen && !phoneOpen && !inventoryOpen && !playerInteractionOpen &&
-    !garageOpen && !factionsOpen && !hudNotificationOpen;
+    !garageOpen && !factionsOpen && !hudNotificationOpen && !medicalOpen;
 }
 
 function setAdminFlyEnabled(enabled) {
@@ -2443,6 +2617,7 @@ function dispatchClientKey(keyCode) {
     }
     return;
   }
+  if (medicalOpen) return;
   if (factionsOpen) {
     if (keyCode === chatInputCancelKey) closeFactions(true);
     return;
@@ -2459,13 +2634,13 @@ function dispatchClientKey(keyCode) {
         !businessOpen &&
         !garageOpen &&
         !phoneOpen && !inventoryOpen && !playerInteractionOpen &&
-        !hudNotificationOpen && !currentPhoneCall) {
+        !hudNotificationOpen && !currentPhoneCall && !medicalOpen) {
       mp.events.callRemote('ragerp:admin:request-open');
     }
     return;
   }
   if (radioOpen || registrationOpen || settingsOpen || dealershipOpen || businessOpen || garageOpen ||
-      factionsOpen || playerInteractionOpen || adminOpen) return;
+      factionsOpen || playerInteractionOpen || adminOpen || medicalOpen) return;
 
   if (isClientKeyBound('settings', keyCode)) {
     toggleSettings();
@@ -2475,6 +2650,11 @@ function dispatchClientKey(keyCode) {
     if (housingState &&
         (housingState.inside || isNearHousingRental(8))) {
       mp.events.callRemote('ragerp:home:interact');
+      return;
+    }
+    const medicalIncident = nearestMedicalIncident(3);
+    if (medicalIncident) {
+      mp.events.callRemote('ragerp:medical:interact', medicalIncident.id);
       return;
     }
     const incident = nearestMchsIncident(8);
@@ -3421,6 +3601,10 @@ mp.events.add('ragerp:player-interaction:action', (action) => {
     mp.events.callRemote('ragerp:vehicle-passport:share-to', targetId);
     return;
   }
+  if (targetType === 'player' && action === 'medical-treat') {
+    mp.events.callRemote('ragerp:medical:treat', targetId);
+    return;
+  }
   if (targetType === 'vehicle' &&
       ['trunk', 'hood', 'lock', 'lockpick'].includes(action)) {
     mp.events.callRemote('ragerp:vehicle:interaction', action, targetId);
@@ -3471,6 +3655,69 @@ mp.events.add('ragerp:inventory:action', (action, payload) => {
   if (!inventoryOpen || typeof action !== 'string' || typeof payload !== 'string' ||
       payload.length > 512) return;
   mp.events.callRemote('ragerp:inventory:action', action, payload);
+});
+
+mp.events.add('ragerp:medical:incidents', setMedicalIncidentState);
+mp.events.add('ragerp:medical:downed', (payload) => {
+  const state = parseMedicalPayload(payload, 'downed');
+  if (!state || typeof state.name !== 'string' ||
+      !Number.isFinite(Number(state.remainingMs))) return;
+  openMedicalUi('downed', state);
+});
+mp.events.add('ragerp:medical:downed-state', (payload) => {
+  const state = parseMedicalPayload(payload, 'downed state');
+  if (!state || !Number.isFinite(Number(state.remainingMs))) return;
+  medicalPayload = Object.assign({}, medicalPayload || {}, state);
+  executeMedical('updateDownedState', state);
+});
+mp.events.add('ragerp:medical:defib:start', (payload) => {
+  const state = parseMedicalPayload(payload, 'defibrillator');
+  if (!state || typeof state.incidentId !== 'string' ||
+      !/^[a-f0-9]{24}$/i.test(state.incidentId) ||
+      !Number.isFinite(Number(state.delayMs)) ||
+      !Number.isFinite(Number(state.windowMs))) return;
+  openMedicalUi('defib', state);
+});
+mp.events.add('ragerp:medical:defib:result', (payload) => {
+  const state = parseMedicalPayload(payload, 'defibrillator result');
+  if (!state) return;
+  if (state.success !== true) {
+    mp.game.graphics.notify(String(state.message || 'Реанимация не удалась.'));
+    if (medicalOpen) closeMedicalUi();
+    return;
+  }
+  executeMedical('showResult', state);
+});
+mp.events.add('ragerp:medical:close', () => {
+  if (medicalOpen) closeMedicalUi();
+});
+mp.events.add('ragerp:medical:ui-ready', () => {
+  if (!medicalOpen || !medicalBrowser) return;
+  medicalBrowserReady = true;
+  executeMedical(medicalMode === 'downed' ? 'showDowned' : 'showDefib', medicalPayload);
+});
+mp.events.add('ragerp:medical:action', (action) => {
+  if (!medicalOpen || medicalMode !== 'downed' ||
+      !['call-ambulance', 'hospital', 'use-adrenaline'].includes(action)) return;
+  mp.events.callRemote('ragerp:medical:downed-action', action);
+});
+mp.events.add('ragerp:medical:defib:shock', (incidentId) => {
+  if (!medicalOpen || medicalMode !== 'defib' ||
+      !medicalPayload || medicalPayload.incidentId !== incidentId) return;
+  mp.events.callRemote('ragerp:medical:defib:shock', incidentId);
+});
+mp.events.add('ragerp:medical:defib:cancel', (incidentId) => {
+  if (!medicalOpen || medicalMode !== 'defib' ||
+      !medicalPayload || medicalPayload.incidentId !== incidentId) return;
+  mp.events.callRemote('ragerp:medical:defib:cancel', incidentId);
+});
+mp.events.add('ragerp:medical:close-request', () => {
+  if (!medicalOpen) return;
+  if (medicalMode === 'defib' && medicalPayload &&
+      typeof medicalPayload.incidentId === 'string') {
+    mp.events.callRemote('ragerp:medical:defib:cancel', medicalPayload.incidentId);
+  }
+  closeMedicalUi();
 });
 
 mp.events.add('ragerp:dealership:location', setDealershipLocation);
@@ -3683,7 +3930,7 @@ mp.events.add('render', () => {
   }
 
   if (phoneOpen || inventoryOpen || dealershipOpen || businessOpen || refuelOpen || garageOpen || settingsOpen ||
-      adminOpen || factionsOpen || hudNotificationOpen || playerInteractionOpen) {
+      adminOpen || factionsOpen || hudNotificationOpen || playerInteractionOpen || medicalOpen) {
     mp.game.controls.disableAllControlActions(0);
   }
   if (radioInVehicle) {
@@ -3727,7 +3974,8 @@ mp.events.add('render', () => {
   }
 
   if (!phoneOpen && !inventoryOpen && !dealershipOpen && !businessOpen &&
-      !registrationOpen && !adminOpen && !settingsOpen && !playerInteractionOpen && !garageOpen) {
+      !registrationOpen && !adminOpen && !settingsOpen && !playerInteractionOpen && !garageOpen &&
+      !medicalOpen) {
     mp.game.ui.displayRadar(clientSettings.general.showRadar);
   }
   if (!garageOpen && !businessOpen && !phoneOpen && !inventoryOpen && !dealershipOpen &&
@@ -3780,6 +4028,18 @@ mp.events.add('render', () => {
     mp.game.graphics.drawText('ПОЖАРНЫЙ ВЫЗОВ  ·  НАЖМИ E', [0.5, 0.84], {
       font: 4,
       color: [255, 96, 96, 255],
+      scale: [0.36, 0.36],
+      outline: true,
+      centre: true
+    });
+  }
+  const nearbyMedicalIncident = nearestMedicalIncident(3);
+  if (nearbyMedicalIncident && !phoneOpen && !inventoryOpen && !dealershipOpen && !businessOpen &&
+      !garageOpen && !playerInteractionOpen && !settingsOpen && !factionsOpen &&
+      !adminOpen && !registrationOpen && !medicalOpen) {
+    mp.game.graphics.drawText('ЦГБ №7 · НАЖМИ E ДЛЯ РЕАНИМАЦИИ', [0.5, 0.84], {
+      font: 4,
+      color: [72, 196, 255, 255],
       scale: [0.36, 0.36],
       outline: true,
       centre: true

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ЦГБ №7</title>
+  <link rel="stylesheet" href="style.css?v=20261130-04">
+</head>
+<body>
+  <main class="medical-screen" id="medical-screen" hidden>
+    <section class="panel downed-panel" id="downed-panel" hidden>
+      <h1>ВЫ ПРИ СМЕРТИ</h1>
+      <div class="downed-divider"></div>
+      <p class="patient-name" id="patient-name" hidden></p>
+      <div class="actions downed-actions">
+        <button class="downed-button call-button" id="call-ambulance" type="button">
+          <span class="downed-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M3 7h11v10H3zM14 10h4l3 3v4h-7zM7 17a2 2 0 1 0 4 0m5 0a2 2 0 1 0 4 0M6 10h5m-2.5-2.5v5"></path></svg>
+          </span>
+          <span class="button-copy">
+            <strong id="call-title">Вызвать медиков</strong>
+            <small id="call-status">Передать вызов в ЦГБ №7</small>
+          </span>
+        </button>
+        <button class="downed-button hospital-button" id="hospital-respawn" type="button" disabled>
+          <span class="downed-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-5 14.2V20h10v-2.8A8 8 0 0 0 12 3Z"></path><path d="M9 10h.01M15 10h.01M10 15h4m-3 2v3m2-3v3"></path></svg>
+          </span>
+          <span class="button-copy">
+            <strong>Потерять сознание</strong>
+            <small id="respawn-countdown">Ожидание: 5:00</small>
+          </span>
+        </button>
+      </div>
+      <div class="adrenaline-actions">
+        <button class="downed-button adrenaline-button" id="adrenaline-use" type="button" disabled
+          title="Шанс успеха — 50%; при успехе восстановится 50 HP. Укол длится 5 секунд. Предмет расходуется при любом исходе.">
+          <span class="downed-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="m6 18 9-9m-3-3 6 6m-2-9 5 5-3 3-5-5zM4 20l-1 1m10-7 2 2"></path></svg>
+          </span>
+          <span class="button-copy">
+            <strong id="adrenaline-title">Использовать адреналин</strong>
+            <small id="adrenaline-count">У вас в инвентаре: 0 шт.</small>
+          </span>
+        </button>
+      </div>
+      <p class="status downed-status" id="downed-status" aria-live="polite" hidden>
+        Ты без сознания. Выбери, что делать.
+      </p>
+    </section>
+
+    <section class="panel defib-panel" id="defib-panel" hidden>
+      <header class="defib-header">
+        <div>
+          <p class="eyebrow">ЦГБ №7 · РЕАНИМАЦИЯ</p>
+          <h1>Дефибриллятор</h1>
+          <p class="patient-name" id="defib-patient"></p>
+        </div>
+        <span class="rhythm-badge">ЭКГ · СИНХРОНИЗАЦИЯ</span>
+      </header>
+      <div class="monitor">
+        <div class="heart-tile" aria-hidden="true"><span>♡</span></div>
+        <div class="ecg-monitor">
+          <div class="green-zone" id="green-zone"></div>
+          <svg viewBox="0 0 640 220" preserveAspectRatio="none" aria-hidden="true">
+            <path class="ecg-line" d="M0 111 L24 111 L36 94 L47 141 L61 63 L76 176 L91 111 L119 111 L132 104 L141 118 L154 111 L181 111 L193 79 L205 145 L220 42 L236 181 L251 111 L279 111 L294 102 L306 119 L319 111 L346 111 L359 91 L370 143 L386 66 L400 168 L415 111 L443 111 L457 103 L469 118 L482 111 L510 111 L522 78 L534 146 L550 48 L566 177 L581 111 L610 111 L624 104 L640 111"></path>
+          </svg>
+          <div class="scan-line" id="scan-line"></div>
+        </div>
+        <div class="heart-tile pulse-tile" aria-hidden="true"><span>♥</span><small>ПУЛЬС</small></div>
+      </div>
+      <div class="instruction" id="defib-instruction">Нажми ПРОБЕЛ, когда импульс окажется в зелёной зоне</div>
+      <button class="shock-button" id="shock-button" type="button">РАЗРЯД <span>ПРОБЕЛ</span></button>
+      <p class="result" id="defib-result" aria-live="polite"></p>
+      <button class="done-button" id="defib-done" type="button" hidden>Продолжить</button>
+    </section>
+  </main>
+  <script src="app.js?v=20261130-04"></script>
+</body>
+</html>
