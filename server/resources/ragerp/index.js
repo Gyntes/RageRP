@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const Inventory = require('./inventory');
+const Courier = require('./courier');
 const Parking = require('./parking');
 const Garage = require('./garage');
 const Dealership = require('./dealership');
@@ -24,7 +25,10 @@ const Reputation = require('./reputation');
 const dataDirectory = path.join(__dirname, 'data');
 const accountsFile = path.join(dataDirectory, 'accounts.json');
 const sessions = new Map();
-const workCooldowns = new Map();
+const courierRoutes = new Map();
+const courierActionCooldowns = new Map();
+const courierApplications = new Map();
+const courierOfficeVisits = new Set();
 const previewUpdates = new Map();
 const previewGenders = new Map();
 const rotationUpdates = new Map();
@@ -91,8 +95,6 @@ const spawnPoint = { x: 215.76, y: -810.12, z: 30.73 };
 const mapTestPoint = { x: 215.76, y: -810.12, z: 30.73 };
 const registrationPoint = { x: 402.8664, y: -996.4108, z: -99.0 };
 const registrationDimensionOffset = 100000;
-const workPay = 500;
-const workCooldownMs = 60 * 1000;
 const mchsCallCooldownMs = 2 * 60 * 1000;
 const mchsInspectionCooldownMs = 60 * 1000;
 const mchsOperationDurationMs = 30 * 1000;
@@ -1890,6 +1892,53 @@ function broadcastAdminVehicleState() {
   });
 }
 
+function isAtCourierOffice(player) {
+  if (!player || player.dimension !== 0 || !player.position) return false;
+  const position = Courier.OFFICE.position;
+  const dx = Number(player.position.x) - position.x;
+  const dy = Number(player.position.y) - position.y;
+  const dz = Number(player.position.z) - position.z;
+  return dx * dx + dy * dy + dz * dz <=
+    Courier.OFFICE_INTERACTION_RADIUS * Courier.OFFICE_INTERACTION_RADIUS;
+}
+
+function courierJobPhoneState(player, options) {
+  const account = getAccount(player);
+  const character = account && account.character;
+  if (!character) return null;
+
+  const application = courierApplications.get(player.id);
+  const route = courierRoutes.get(player.id);
+  const stop = route ? Courier.currentStop(route) : null;
+  const showOffer = Boolean(options && options.showOffer && application);
+  return {
+    jobId: String(character.job || 'unemployed'),
+    rewardPerDelivery: Courier.PAY_PER_DELIVERY,
+    atOffice: isAtCourierOffice(player),
+    vacancies: character.job === 'unemployed' && !application
+      ? [{
+        jobId: 'courier',
+        title: 'Курьер',
+        description: 'Доставляй заказы по городу пешком у точки передачи. Используй личный транспорт.',
+        rewardPerDelivery: Courier.PAY_PER_DELIVERY,
+        minimumIntervalMinutes: Courier.MIN_DELIVERY_INTERVAL_MS / 60000
+      }]
+      : [],
+    application: application ? { jobId: application.jobId } : null,
+    offer: showOffer
+      ? { jobId: 'courier', uniforms: Courier.publicUniforms() }
+      : null,
+    route: route && stop
+      ? {
+        active: true,
+        deliveryNumber: route.nextStopIndex + 1,
+        totalDeliveries: route.stopIds.length,
+        stopName: stop.name
+      }
+      : null
+  };
+}
+
 function phoneStateFor(player) {
   const account = getAccount(player);
   ensureStarterVehicle(account);
@@ -1926,7 +1975,8 @@ function phoneStateFor(player) {
     firstName: account.character.firstName,
     lastName: account.character.lastName,
     criminalRecords: criminalRecordsFor(account.character),
-    militaryTicket: account.character.militaryTicket || null
+    militaryTicket: account.character.militaryTicket || null,
+    jobs: courierJobPhoneState(player)
   };
 }
 
@@ -2476,6 +2526,16 @@ function spawnPlayer(player, character) {
 
     player.dimension = 0;
     applyAppearance(player, appearance);
+    if (character.job === 'courier') {
+      const uniformId = Courier.uniformFor(character.courierUniformId, character.gender)
+        ? character.courierUniformId
+        : 'set-1';
+      try {
+        applyCourierUniform(player, character, uniformId);
+      } catch (error) {
+        console.error('[RageRP courier] Could not restore the employed character uniform:', error);
+      }
+    }
   }
 
   player.spawn(new mp.Vector3(position.x, position.y, position.z));
@@ -2488,7 +2548,7 @@ function showHelp(player) {
   message(player, '/register <Имя> <Фамилия> <возраст> [male|female] — резервное создание персонажа');
   message(player, '/stats, /rep, /bank, /deposit <сумма>, /withdraw <сумма>');
   message(player, 'Инвентарь: I; быстрые слоты: 1–4. Предметы выдаются разрешённым администраторам через /inventorygive.');
-  message(player, '/job [courier|unemployed], /work, /faction, /me <текст>');
+  message(player, 'Работа курьера доступна через приложение «Работа» в телефоне.');
   message(player, 'Жильё: /home — статус, /home rent — аренда/продление за 1 000 ₽ на 24 часа, E у точки — вход/выход.');
   message(player, 'МЧС: /call 101 — сообщить о пожаре; /fires — активные вызовы; /mchs inspect safe [описание] или violation <штраф> [описание]; /mchs reports.');
   if (isPoliceMember(player)) {
@@ -2499,7 +2559,7 @@ function showHelp(player) {
     message(player, '/factionadmin createorg <статик ID лидера> <название> или /factionadmin setrank <faction|org> <ID группы> <статик ID> <ранг; для настраиваемых фракций — ID звания из планшета>.');
   }
   message(player, '/conviction <статик ID> <месяцев> <причина> — добавить приговор (для разрешённых ID)');
-  message(player, 'Телефон: стрелка вверх или Tab. Доступны SMS, банк, GPS, такси и объявления.');
+  message(player, 'Телефон: стрелка вверх или Tab. Доступны SMS, банк, GPS, вакансии, такси и объявления.');
   message(player, 'Автомобиль: наведи камеру на машину и нажми E. Управляй ключами в приложении «Моя машина».');
   message(player, 'Автосалон: нажми E у отметки в городе, чтобы посмотреть каталог машин.');
   message(player, 'Бизнесы: нажми E у маркера или введи /business; администратор создаёт точки через /businessadmin create <цена> <название>.');
@@ -4066,6 +4126,302 @@ function deleteAdminTestVehicle(player, ownerStaticId) {
   broadcastAdminVehicleState();
 }
 
+function sendCourierRouteState(player, route) {
+  const state = route ? Courier.publicRouteState(route) : { active: false };
+  player.call('ragerp:courier:state', [JSON.stringify(state)]);
+}
+
+function updateCourierJobPhone(player) {
+  if (openPhones.has(player.id)) {
+    updatePhone(player, { jobs: courierJobPhoneState(player) });
+  }
+}
+
+function closePhoneForJob(player) {
+  if (!openPhones.delete(player.id)) return;
+  player.call('ragerp:phone:close');
+}
+
+function cancelCourierRoute(player, notice) {
+  courierRoutes.delete(player.id);
+  sendCourierRouteState(player, null);
+  if (notice) message(player, notice);
+  updateCourierJobPhone(player);
+}
+
+function startCourierRoute(player) {
+  const account = getAccount(player);
+  const character = account && account.character;
+  if (!character || character.job !== 'courier') return;
+  if (player.dimension !== 0) {
+    message(player, 'Начать курьерский маршрут можно только в городе.');
+    return;
+  }
+  if (courierRoutes.has(player.id)) {
+    const route = courierRoutes.get(player.id);
+    if (Date.now() - route.startedAt > Courier.ROUTE_TIMEOUT_MS) {
+      cancelCourierRoute(player, 'Срок маршрута истёк. Выдан новый маршрут.');
+    } else {
+      sendCourierRouteState(player, route);
+      message(player,
+        `Маршрут активен: доставка ${route.nextStopIndex + 1}/${route.stopIds.length}. Доберись до метки пешком и нажми E.`);
+      updateCourierJobPhone(player);
+      return;
+    }
+  }
+
+  const route = Courier.createRoute(player.position, Date.now());
+  courierRoutes.set(player.id, route);
+  sendCourierRouteState(player, route);
+  message(player,
+    `Маршрут начат: ${route.stopIds.length} доставки по ${formatMoney(Courier.PAY_PER_DELIVERY)}. Доберись до метки, выйди из машины и нажми E. Первую посылку можно передать через 2 минуты.`);
+  updateCourierJobPhone(player);
+}
+
+function handleCourierDelivery(player) {
+  const route = courierRoutes.get(player.id);
+  if (!route) return;
+
+  const now = Date.now();
+  const previousActionAt = courierActionCooldowns.get(player.id) || 0;
+  if (now - previousActionAt < 500) return;
+  courierActionCooldowns.set(player.id, now);
+
+  const account = getAccount(player);
+  const character = account && account.character;
+  if (!character || character.job !== 'courier') {
+    cancelCourierRoute(player, 'Курьерский маршрут отменён: активная работа курьера не найдена.');
+    return;
+  }
+
+  const quote = Courier.deliveryQuote(route, {
+    position: player.position,
+    dimension: player.dimension,
+    inVehicle: Boolean(player.vehicle),
+    cash: character.cash
+  }, now);
+  if (quote.error) {
+    if (quote.error === 'route-expired' || quote.error === 'no-active-route') {
+      cancelCourierRoute(player, 'Срок маршрута истёк. Выдан новый маршрут.');
+      startCourierRoute(player);
+    } else if (quote.error === 'too-soon') {
+      message(player, `Передай посылку через ${Math.ceil(quote.retryAfterMs / 1000)} сек.`);
+    } else if (quote.error === 'too-far') {
+      message(player, 'Подойди к отмеченному месту доставки пешком.');
+    } else if (quote.error === 'exit-vehicle') {
+      message(player, 'Выйди из машины, чтобы передать посылку.');
+    } else if (quote.error === 'invalid-dimension') {
+      message(player, 'Доставка доступна только в городе.');
+    } else {
+      message(player, 'Не удалось проверить доставку. Маршрут не изменён.');
+    }
+    return;
+  }
+
+  const previousCash = character.cash;
+  character.cash = quote.cashAfter;
+  try {
+    saveAccounts();
+  } catch (error) {
+    character.cash = previousCash;
+    try {
+      saveAccounts();
+    } catch (rollbackError) {
+      console.error('[RageRP courier] Could not roll back failed delivery payment:', rollbackError);
+    }
+    console.error('[RageRP courier] Could not save delivery payment:', error);
+    message(player, 'Выплата отменена: не удалось сохранить баланс.');
+    return;
+  }
+
+  const deliveredStop = Courier.currentStop(route);
+  Courier.advanceRoute(route, now);
+  try {
+    const recorded = Admin.recordLog(
+      'item_transfer',
+      'courier_delivery',
+      null,
+      ensureStaticId(account),
+      `Доставка ${route.nextStopIndex}/${route.stopIds.length} (${deliveredStop.name}): ${formatMoney(quote.reward)}.`
+    );
+    if (!recorded) {
+      console.error('[RageRP courier] Could not add delivery to the admin log.');
+    }
+  } catch (error) {
+    console.error('[RageRP courier] Could not record delivery in the admin log:', error);
+  }
+  updateHud(player);
+
+  if (quote.completed) {
+    courierRoutes.delete(player.id);
+    sendCourierRouteState(player, null);
+    message(player,
+      `Маршрут завершён: ${route.stopIds.length} доставки, всего получено ${formatMoney(quote.reward * route.stopIds.length)}. Новый маршрут выдан автоматически.`);
+    startCourierRoute(player);
+    return;
+  }
+
+  sendCourierRouteState(player, route);
+  message(player,
+    `Посылка доставлена (${route.nextStopIndex}/${route.stopIds.length}). Получено ${formatMoney(quote.reward)}. Следующая точка отмечена на карте.`);
+  updateCourierJobPhone(player);
+}
+
+function applyCourierUniform(player, character, uniformId) {
+  const uniform = Courier.uniformFor(uniformId, character.gender);
+  if (!uniform) throw new TypeError('Invalid courier uniform.');
+  player.setClothes(3, uniform.torso, 0, 0);
+  player.setClothes(4, uniform.legs, 0, 0);
+  player.setClothes(6, uniform.shoes, 0, 0);
+  player.setClothes(8, uniform.undershirt, 0, 0);
+  player.setClothes(11, uniform.top, 0, 0);
+}
+
+function handleCourierJobAction(player, action, data) {
+  const account = getAccount(player);
+  const character = account && account.character;
+  if (!character) return true;
+
+  if (action === 'job-apply') {
+    if (data.jobId !== 'courier') {
+      phoneNotice(player, 'Эта вакансия пока недоступна.');
+      return true;
+    }
+    if (character.job !== 'unemployed') {
+      phoneNotice(player, 'Сначала нужно завершить текущее трудоустройство.');
+      return true;
+    }
+    if (!courierApplications.has(player.id)) {
+      courierApplications.set(player.id, { jobId: 'courier', createdAt: Date.now() });
+      player.call('ragerp:phone:waypoint', [JSON.stringify({
+        x: Courier.OFFICE.position.x,
+        y: Courier.OFFICE.position.y
+      })]);
+    }
+    updatePhone(player, { jobs: courierJobPhoneState(player) });
+    phoneNotice(player, 'Отклик принят. GPS отмечает курьерскую службу.');
+    message(player, 'Отклик принят. GPS отмечает курьерскую службу.');
+    if (isAtCourierOffice(player)) openCourierEmploymentOffer(player);
+    else closePhoneForJob(player);
+    return true;
+  }
+
+  if (action === 'job-cancel-application') {
+    if (!courierApplications.delete(player.id)) {
+      phoneNotice(player, 'Активного отклика нет.');
+      return true;
+    }
+    player.call('ragerp:jobs:clear-waypoint');
+    updatePhone(player, { jobs: courierJobPhoneState(player) });
+    phoneNotice(player, 'Отклик отозван.');
+    closePhoneForJob(player);
+    return true;
+  }
+
+  if (action === 'job-hire') {
+    const application = courierApplications.get(player.id);
+    const uniformId = typeof data.uniformId === 'string' &&
+      data.uniformId.length <= 32
+      ? data.uniformId
+      : '';
+    if (character.job !== 'unemployed' || !application ||
+        application.jobId !== 'courier' || !isAtCourierOffice(player)) {
+      phoneNotice(player, 'Трудоустройство недоступно: проверь отклик и подойди к работодателю.');
+      return true;
+    }
+    if (!Courier.uniformFor(uniformId, character.gender)) {
+      phoneNotice(player, 'Выбери один из доступных комплектов формы.');
+      return true;
+    }
+
+    const previousJob = character.job;
+    const hadUniformId = Object.prototype.hasOwnProperty.call(character, 'courierUniformId');
+    const previousUniformId = character.courierUniformId;
+    try {
+      applyCourierUniform(player, character, uniformId);
+    } catch (error) {
+      console.error('[RageRP courier] Could not apply the selected uniform:', error);
+      try {
+        applyAppearance(player, character.appearance);
+      } catch (restoreError) {
+        console.error('[RageRP courier] Could not restore appearance after uniform failure:', restoreError);
+      }
+      phoneNotice(player, 'Не удалось применить форму. Трудоустройство не оформлено.');
+      return true;
+    }
+
+    character.job = 'courier';
+    character.courierUniformId = uniformId;
+    try {
+      saveAccounts();
+    } catch (error) {
+      character.job = previousJob;
+      if (hadUniformId) character.courierUniformId = previousUniformId;
+      else delete character.courierUniformId;
+      try {
+        applyAppearance(player, character.appearance);
+      } catch (restoreError) {
+        console.error('[RageRP courier] Could not restore appearance after save failure:', restoreError);
+      }
+      console.error('[RageRP courier] Could not save employment:', error);
+      phoneNotice(player, 'Не удалось сохранить трудоустройство. Попробуй ещё раз.');
+      return true;
+    }
+
+    courierApplications.delete(player.id);
+    player.call('ragerp:jobs:clear-waypoint');
+    phoneNotice(player, 'Ты устроился курьером. Первый маршрут уже отмечен на карте.');
+    updateHud(player);
+    startCourierRoute(player);
+    updateCourierJobPhone(player);
+    closePhoneForJob(player);
+    return true;
+  }
+
+  if (action === 'job-resign') {
+    if (character.job !== 'courier' || !isAtCourierOffice(player)) {
+      phoneNotice(player, 'Уволиться можно только у работодателя.');
+      return true;
+    }
+
+    const previousUniformId = character.courierUniformId || 'set-1';
+    try {
+      applyAppearance(player, character.appearance);
+    } catch (error) {
+      console.error('[RageRP courier] Could not restore appearance before resignation:', error);
+      phoneNotice(player, 'Не удалось снять форму. Трудоустройство не изменено.');
+      return true;
+    }
+
+    character.job = 'unemployed';
+    delete character.courierUniformId;
+    try {
+      saveAccounts();
+    } catch (error) {
+      character.job = 'courier';
+      character.courierUniformId = previousUniformId;
+      try {
+        applyCourierUniform(player, character, previousUniformId);
+      } catch (restoreError) {
+        console.error('[RageRP courier] Could not restore uniform after resignation failure:', restoreError);
+      }
+      console.error('[RageRP courier] Could not save resignation:', error);
+      phoneNotice(player, 'Не удалось сохранить увольнение. Трудоустройство не изменено.');
+      return true;
+    }
+
+    courierApplications.delete(player.id);
+    cancelCourierRoute(player, 'Ты уволился из курьерской службы. Форма снята.');
+    player.call('ragerp:jobs:clear-waypoint');
+    updateHud(player);
+    updateCourierJobPhone(player);
+    closePhoneForJob(player);
+    return true;
+  }
+
+  return false;
+}
+
 function handleCommand(player, command) {
   const parts = String(command || '').trim().replace(/^\/+/, '').split(/\s+/);
   const name = (parts.shift() || '').toLowerCase();
@@ -4350,50 +4706,6 @@ function handleCommand(player, command) {
     return;
   }
 
-  if (name === 'job') {
-    const character = requireCharacter(player);
-    if (!character) return;
-
-    const requestedJob = (args[0] || '').toLowerCase();
-    if (!requestedJob) {
-      message(player, `Текущая работа: ${character.job}. Доступно: courier, unemployed.`);
-      return;
-    }
-
-    if (requestedJob !== 'courier' && requestedJob !== 'unemployed') {
-      message(player, 'Доступно: /job courier или /job unemployed.');
-      return;
-    }
-
-    character.job = requestedJob;
-    saveAccounts();
-    message(player, requestedJob === 'courier' ? 'Ты устроился курьером. Используй /work.' : 'Ты уволился.');
-    return;
-  }
-
-  if (name === 'work') {
-    const character = requireCharacter(player);
-    if (!character) return;
-    if (character.job !== 'courier') {
-      message(player, 'Сначала устройся курьером: /job courier.');
-      return;
-    }
-
-    const key = sessions.get(player.id);
-    const remaining = workCooldownMs - (Date.now() - (workCooldowns.get(key) || 0));
-    if (remaining > 0) {
-      message(player, `Следующая смена доступна через ${Math.ceil(remaining / 1000)} сек.`);
-      return;
-    }
-
-    workCooldowns.set(key, Date.now());
-    character.cash += workPay;
-    saveAccounts();
-    updateHud(player);
-    message(player, `Смена завершена. Получено ${formatMoney(workPay)}.`);
-    return;
-  }
-
   if (name === 'call') {
     handleMchsCall(player, args);
     return;
@@ -4485,6 +4797,10 @@ setInterval(() => {
     }
   }
 }, 1000);
+
+mp.events.add('ragerp:courier:deliver', (player) => {
+  handleCourierDelivery(player);
+});
 
 mp.events.add('playerJoin', (player) => {
   const account = getAccount(player);
@@ -4590,6 +4906,10 @@ mp.events.add('playerReady', async (player) => {
 
 mp.events.add('ragerp:client:ui-ready', (player) => {
   const account = getAccount(player);
+  player.call('ragerp:jobs:office:location', [JSON.stringify({
+    position: Courier.OFFICE.position,
+    radius: Courier.OFFICE_INTERACTION_RADIUS
+  })]);
   player.call('ragerp:dealership:location', [JSON.stringify({
     position: Dealership.DEALERSHIP_POSITION,
     radius: Dealership.INTERACTION_RADIUS
@@ -4612,6 +4932,9 @@ mp.events.add('ragerp:client:ui-ready', (player) => {
     Boolean(account.character.policeCustody || policeEscorts.has(staticId))
   ]);
   player.call('ragerp:hud:show', [JSON.stringify(hudStateFor(player))]);
+  if (account.character.job === 'courier') {
+    startCourierRoute(player);
+  }
 });
 
 function dealershipCatalogFor(player) {
@@ -5303,6 +5626,49 @@ mp.events.add('ragerp:phone:close', (player) => {
   openPhones.delete(player.id);
 });
 
+function openCourierEmploymentOffer(player) {
+  const character = characterFor(player);
+  const application = courierApplications.get(player.id);
+  if (!character || character.job !== 'unemployed' || !application ||
+      application.jobId !== 'courier' || !isAtCourierOffice(player) ||
+      courierOfficeVisits.has(player.id)) {
+    return false;
+  }
+  if (openInventories.has(player.id) || openDealerships.has(player.id) ||
+      openFactionPanels.has(player.id) || openBusinesses.has(player.id)) {
+    message(player, 'Закрой текущее меню, чтобы открыть форму трудоустройства.');
+    return false;
+  }
+
+  courierOfficeVisits.add(player.id);
+  const jobs = courierJobPhoneState(player, { showOffer: true });
+  if (openPhones.has(player.id)) {
+    player.call('ragerp:phone:job-offer', [JSON.stringify(Object.assign(
+      phoneStateFor(player),
+      { initialApp: 'jobs', jobs }
+    ))]);
+    return true;
+  }
+
+  const account = getAccount(player);
+  if (!Array.isArray(account.messages)) account.messages = [];
+  ensureStaticId(account);
+  openPhones.add(player.id);
+  player.call('ragerp:phone:open', [JSON.stringify(Object.assign(
+    phoneStateFor(player),
+    { initialApp: 'jobs', jobs }
+  ))]);
+  return true;
+}
+
+mp.events.add('ragerp:jobs:office:request', (player) => {
+  openCourierEmploymentOffer(player);
+});
+
+mp.events.add('ragerp:jobs:office:leave', (player) => {
+  if (!isAtCourierOffice(player)) courierOfficeVisits.delete(player.id);
+});
+
 mp.events.add('ragerp:phone:call:answer', (player, callId, accepted) => {
   if (typeof callId !== 'string' || callId.length > 64 || typeof accepted !== 'boolean') return;
   answerPhoneCall(player, callId, accepted);
@@ -5680,6 +6046,8 @@ mp.events.add('ragerp:phone:action', (player, action, payload) => {
 
   const account = getAccount(player);
   const character = account.character;
+
+  if (handleCourierJobAction(player, action, data)) return;
 
   if (action === 'refresh') {
     updatePhone(player, phoneStateFor(player));
@@ -6482,6 +6850,10 @@ mp.events.add('playerDeath', (player) => {
 mp.events.add('playerQuit', (player) => {
   const playtimeUpdated = checkpointPlayerPlaytime(player, Date.now());
   let policeStateChanged = false;
+  courierRoutes.delete(player.id);
+  courierActionCooldowns.delete(player.id);
+  courierApplications.delete(player.id);
+  courierOfficeVisits.delete(player.id);
   const adminTestVehicle = adminTestVehicles.get(player.id);
   if (adminTestVehicle && mp.vehicles.exists(adminTestVehicle)) {
     adminTestVehicle.destroy();

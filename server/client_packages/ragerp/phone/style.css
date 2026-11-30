@@ -300,6 +300,7 @@ button { color: inherit; }
 .app-vehicle > span { background: linear-gradient(145deg,#7ccab0,#397e6b); }
 .app-numbers > span { background: linear-gradient(145deg,#86b9e8,#4d77aa); }
 .app-documents > span { background: linear-gradient(145deg,#e8c878,#a67735); }
+.app-jobs > span { background: linear-gradient(145deg,#8eb2ef,#506fc2); }
 .app-icon small { max-width: 80px; color: rgba(255,255,255,.96); font-size: 11px; font-weight: 650; line-height: 1.15; text-align: center; text-shadow: 0 1px 5px #000; }
 
 .home-dock {
@@ -443,6 +444,7 @@ button { color: inherit; }
 .contact-actions { display: flex; flex: none; flex-direction: column; gap: 4px; }
 
 .form { display: flex; flex-direction: column; gap: 9px; margin: 12px 0; }
+.field-label { display: block; margin: 10px 0 5px; color: #b6c1b4; font-size: 11px; }
 .form-row { display: flex; gap: 8px; }
 .input, .select, .textarea {
   width: 100%;

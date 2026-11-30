@@ -35,7 +35,8 @@
     settings: 'Настройки',
     vehicle: 'Моя машина',
     numbers: 'Мои номера',
-    documents: 'Документы'
+    documents: 'Документы',
+    jobs: 'Работа'
   };
   const state = {
     staticId: '',
@@ -59,6 +60,7 @@
     vehiclePassportTargetsLoading: false,
     passportShareRequest: null,
     numbers: [],
+    jobs: null,
     militaryTicket: null,
     notices: [],
     activeApp: null,
@@ -1411,6 +1413,64 @@
       <div class="ad-list" style="margin-top:12px">${cards || '<div class="empty-state">Объявлений пока нет.</div>'}</div>`;
   }
 
+  function jobsHtml() {
+    const jobs = state.jobs || {};
+    const application = jobs.application;
+    const offer = jobs.offer;
+
+    if (offer && offer.jobId === 'courier') {
+      const uniforms = Array.isArray(offer.uniforms) ? offer.uniforms : [];
+      const options = uniforms.map(function (uniform) {
+        return `<option value="${escapeHtml(uniform.id)}">${escapeHtml(uniform.name)}</option>`;
+      }).join('');
+      return `<p class="section-title">Трудоустройство</p>
+        <article class="card">
+          <div class="card-title">Курьерская служба</div>
+          <div class="card-subtitle">Выбери временный рабочий комплект. После оформления первый маршрут начнётся автоматически.</div>
+          <label class="field-label" for="courier-uniform">Рабочий комплект</label>
+          <select class="select" id="courier-uniform">${options}</select>
+          <button class="button primary" data-action="job-hire" type="button">Подтвердить трудоустройство</button>
+        </article>`;
+    }
+
+    if (jobs.jobId === 'courier') {
+      const route = jobs.route;
+      const routeText = route && route.active
+        ? `Маршрут ${route.deliveryNumber}/${route.totalDeliveries}; следующая доставка — ${escapeHtml(route.stopName || 'по GPS')}.`
+        : 'Новый маршрут будет выдан автоматически.';
+      return `<p class="section-title">Текущая работа</p>
+        <article class="card">
+          <div class="card-title">Курьер</div>
+          <div class="card-subtitle">${routeText} Выплата — ${formatMoney(jobs.rewardPerDelivery || 600)} за доставку.</div>
+          <div class="card-subtitle">${jobs.atOffice ? 'Ты у работодателя.' : 'Уволиться можно только у работодателя.'}</div>
+          <button class="button primary" data-action="job-resign" type="button"${jobs.atOffice ? '' : ' disabled'}>Уволиться</button>
+        </article>`;
+    }
+
+    if (application && application.jobId === 'courier') {
+      return `<p class="section-title">Заявка на работу</p>
+        <article class="card">
+          <div class="card-title">Курьерская служба</div>
+          <div class="card-subtitle">Отклик принят. Доберись до работодателя по GPS: там откроется форма трудоустройства.</div>
+          <button class="button" data-action="job-cancel-application" type="button">Отозвать отклик</button>
+        </article>`;
+    }
+
+    const vacancies = Array.isArray(jobs.vacancies) ? jobs.vacancies : [];
+    const cards = vacancies.map(function (vacancy) {
+      const interval = Math.max(1, Math.trunc(Number(vacancy.minimumIntervalMinutes) || 1));
+      return `<article class="card">
+        <div class="card-title">${escapeHtml(vacancy.title || 'Вакансия')}</div>
+        <div class="card-subtitle">${escapeHtml(vacancy.description || '')}</div>
+        <div class="card-subtitle">${formatMoney(vacancy.rewardPerDelivery || 0)} за доставку · интервал от ${interval} мин.</div>
+        <button class="button primary" data-action="job-apply" data-job-id="${escapeHtml(vacancy.jobId)}" type="button">Устроиться</button>
+      </article>`;
+    }).join('');
+    return `<p class="section-title">Вакансии</p>
+      <div class="jobs-list">${cards || '<div class="empty-state">Открытых вакансий пока нет.</div>'}</div>
+      ${cards ? '<div class="notice">После отклика GPS приведёт к работодателю. Там можно выбрать форму и подтвердить трудоустройство.</div>' : ''}`;
+  }
+
   function settingsHtml() {
     const wallpapers = ['night', 'ocean', 'sunset'];
     const names = { night: 'Ночь', ocean: 'Океан', sunset: 'Закат' };
@@ -1444,7 +1504,8 @@
       settings: settingsHtml,
       vehicle: vehicleHtml,
       numbers: numbersHtml,
-      documents: documentsHtml
+      documents: documentsHtml,
+      jobs: jobsHtml
     };
     appContent.innerHTML = renderers[state.activeApp]();
   }
@@ -1605,6 +1666,31 @@
     const button = event.target.closest('[data-action]');
     if (!button || button.disabled) return;
     const action = button.dataset.action;
+
+    if (action === 'job-apply') {
+      sendAction('job-apply', { jobId: button.dataset.jobId });
+      return;
+    }
+
+    if (action === 'job-cancel-application') {
+      sendAction('job-cancel-application', {});
+      return;
+    }
+
+    if (action === 'job-hire') {
+      const uniform = document.getElementById('courier-uniform');
+      if (!uniform || !uniform.value) {
+        showToast('Выбери рабочий комплект.');
+        return;
+      }
+      sendAction('job-hire', { uniformId: uniform.value });
+      return;
+    }
+
+    if (action === 'job-resign') {
+      sendAction('job-resign', {});
+      return;
+    }
 
     if (action === 'bank-mode') {
       const operation = button.dataset.operation || 'transfer';
@@ -1897,6 +1983,12 @@
     setPassportShareRequest: function (request) {
       renderPassportShareRequest(request);
     },
+    showJobOffer: function (payload) {
+      const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
+      if (!data || typeof data !== 'object' || !data.jobs) return;
+      state.jobs = data.jobs;
+      showApp('jobs');
+    },
     setBootstrap: function (payload) {
       const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
       if (!data || typeof data !== 'object') return;
@@ -1920,11 +2012,13 @@
       state.vehiclePassportTargets = null;
       state.vehiclePassportTargetsLoading = false;
       state.militaryTicket = data.militaryTicket || null;
+      state.jobs = data.jobs && typeof data.jobs === 'object' ? data.jobs : null;
       state.numbers = Array.isArray(data.numbers)
         ? normalizeNumbers(data.numbers)
         : numbersFromVehicle(state.starterVehicle);
       document.getElementById('home-name').textContent = state.name || 'Мобильная связь';
       renderApp();
+      if (data.initialApp === 'jobs') showApp('jobs');
       if (!militaryIdOverlay.hidden) militaryIdSheet.innerHTML = militaryIdHtml();
       if (!driverLicenseOverlay.hidden) driverLicenseSheet.innerHTML = driverLicenseHtml();
       if (!medicalBookOverlay.hidden) medicalBookSheet.innerHTML = medicalBookHtml();
@@ -1945,6 +2039,9 @@
       if (data.lastName !== undefined) state.lastName = String(data.lastName || '');
       if (Array.isArray(data.criminalRecords)) state.criminalRecords = data.criminalRecords;
       if (data.militaryTicket !== undefined) state.militaryTicket = data.militaryTicket || null;
+      if (data.jobs !== undefined) {
+        state.jobs = data.jobs && typeof data.jobs === 'object' ? data.jobs : null;
+      }
       if (Array.isArray(data.online)) state.online = data.online;
       if (Array.isArray(data.messages)) state.messages = data.messages;
       if (Array.isArray(data.ads)) state.ads = data.ads;

@@ -20,6 +20,7 @@ let phoneOpen = false;
 let phoneBootstrap = null;
 let phoneBrowserReady = false;
 let queuedPassportShareRequest;
+let queuedJobOffer;
 let phoneScenarioStarted = false;
 let callBrowser = null;
 let callBrowserReady = false;
@@ -50,6 +51,13 @@ let dealershipBlip = null;
 let garageMarker = null;
 let garageBlip = null;
 const mchsIncidents = new Map();
+let courierRoute = null;
+let courierMarker = null;
+let courierBlip = null;
+let courierOffice = null;
+let courierOfficeMarker = null;
+let courierOfficeBlip = null;
+let courierOfficeInRange = false;
 let housingState = null;
 let housingMarker = null;
 let housingBlip = null;
@@ -98,6 +106,7 @@ const dashboardFuelStates = new Map();
 const dashboardSignalStates = new Map();
 const dashboardNativeErrors = new Set();
 const businessInteractionRadius = 8;
+const courierInteractionRadius = 4;
 function joaatHash(value) {
   const text = String(value).toLowerCase();
   let hash = 0;
@@ -564,6 +573,7 @@ function openPhone(payload) {
   phoneBootstrap = typeof payload === 'string' ? payload : JSON.stringify(payload || {});
   phoneBrowserReady = false;
   queuedPassportShareRequest = undefined;
+  queuedJobOffer = undefined;
   phoneBrowser = mp.browsers.new('package://ragerp/phone/index.html');
   phoneOpen = true;
   setHudVisible(false);
@@ -611,6 +621,7 @@ function closePhone(notifyServer) {
   phoneBootstrap = null;
   phoneBrowserReady = false;
   queuedPassportShareRequest = undefined;
+  queuedJobOffer = undefined;
   mp.gui.cursor.show(false, false);
   mp.gui.chat.show(clientSettings.media.showChat);
   updateVoiceChatMute();
@@ -1500,6 +1511,186 @@ function businessIsNearby(maxDistance) {
   return Boolean(nearestBusinessLocation(maxDistance));
 }
 
+function clearCourierOffice() {
+  if (courierOfficeMarker) courierOfficeMarker.destroy();
+  if (courierOfficeBlip) courierOfficeBlip.destroy();
+  courierOffice = null;
+  courierOfficeMarker = null;
+  courierOfficeBlip = null;
+  courierOfficeInRange = false;
+}
+
+function setCourierOffice(payload) {
+  if (typeof payload !== 'string' || payload.length > 500) {
+    console.error('[RageRP courier] Invalid office location payload.');
+    return;
+  }
+
+  let state;
+  try {
+    state = JSON.parse(payload);
+  } catch (error) {
+    console.error('[RageRP courier] Could not parse office location:', error);
+    return;
+  }
+  const position = state && state.position;
+  const radius = Number(state && state.radius);
+  if (!position ||
+      ![position.x, position.y, position.z].every((value) =>
+        Number.isFinite(Number(value))
+      ) ||
+      Math.abs(Number(position.x)) > 10000 ||
+      Math.abs(Number(position.y)) > 10000 ||
+      Math.abs(Number(position.z)) > 1000 ||
+      !Number.isFinite(radius) || radius < 2 || radius > 30) {
+    console.error('[RageRP courier] Received invalid office location.');
+    return;
+  }
+
+  clearCourierOffice();
+  courierOffice = {
+    position: {
+      x: Number(position.x),
+      y: Number(position.y),
+      z: Number(position.z)
+    },
+    radius
+  };
+  const worldPosition = new mp.Vector3(
+    courierOffice.position.x,
+    courierOffice.position.y,
+    courierOffice.position.z
+  );
+  courierOfficeMarker = mp.markers.new(1, worldPosition, 1.25, {
+    bobUpAndDown: false,
+    color: [88, 160, 255, 170],
+    dimension: 0,
+    visible: true
+  });
+  courierOfficeBlip = mp.blips.new(1, worldPosition, {
+    color: 3,
+    dimension: 0,
+    name: 'Курьерская служба',
+    scale: 0.75,
+    shortRange: true
+  });
+}
+
+function checkCourierOfficeEntry() {
+  if (!courierOffice || !mp.players.local) return;
+  const player = mp.players.local;
+  const isNearby = player.dimension === 0 &&
+    distanceSquaredBetween(player.position, courierOffice.position) <=
+      courierOffice.radius * courierOffice.radius;
+  if (isNearby && !courierOfficeInRange) {
+    courierOfficeInRange = true;
+    mp.events.callRemote('ragerp:jobs:office:request');
+  } else if (!isNearby && courierOfficeInRange) {
+    courierOfficeInRange = false;
+    mp.events.callRemote('ragerp:jobs:office:leave');
+  }
+}
+
+function clearCourierRoute() {
+  if (courierMarker) courierMarker.destroy();
+  if (courierBlip) courierBlip.destroy();
+  courierRoute = null;
+  courierMarker = null;
+  courierBlip = null;
+}
+
+function setCourierRoute(payload) {
+  if (typeof payload !== 'string' || payload.length > 2000) {
+    console.error('[RageRP courier] Invalid route state payload.');
+    return;
+  }
+
+  let state;
+  try {
+    state = JSON.parse(payload);
+  } catch (error) {
+    console.error('[RageRP courier] Could not parse route state:', error);
+    return;
+  }
+  if (!state || typeof state !== 'object' || Array.isArray(state)) {
+    console.error('[RageRP courier] Received malformed route state.');
+    return;
+  }
+  if (state.active === false) {
+    clearCourierRoute();
+    return;
+  }
+
+  const stop = state.stop;
+  const position = stop && stop.position;
+  if (state.active !== true ||
+      !Number.isSafeInteger(state.deliveryNumber) ||
+      !Number.isSafeInteger(state.totalDeliveries) ||
+      state.deliveryNumber < 1 ||
+      state.deliveryNumber > state.totalDeliveries ||
+      state.totalDeliveries !== 3 ||
+      !Number.isSafeInteger(state.rewardPerDelivery) ||
+      state.rewardPerDelivery < 1 ||
+      !stop || typeof stop.id !== 'string' || stop.id.length > 40 ||
+      typeof stop.name !== 'string' || stop.name.length > 80 ||
+      !position ||
+      ![position.x, position.y, position.z].every((value) =>
+        Number.isFinite(Number(value))
+      ) ||
+      Math.abs(Number(position.x)) > 10000 ||
+      Math.abs(Number(position.y)) > 10000 ||
+      Math.abs(Number(position.z)) > 1000) {
+    console.error('[RageRP courier] Received invalid delivery stop.');
+    return;
+  }
+
+  clearCourierRoute();
+  courierRoute = {
+    deliveryNumber: state.deliveryNumber,
+    totalDeliveries: state.totalDeliveries,
+    rewardPerDelivery: state.rewardPerDelivery,
+    stop: {
+      id: stop.id,
+      name: stop.name,
+      position: {
+        x: Number(position.x),
+        y: Number(position.y),
+        z: Number(position.z)
+      }
+    }
+  };
+  const worldPosition = new mp.Vector3(
+    courierRoute.stop.position.x,
+    courierRoute.stop.position.y,
+    courierRoute.stop.position.z
+  );
+  courierMarker = mp.markers.new(1, worldPosition, 1.15, {
+    bobUpAndDown: true,
+    color: [255, 202, 71, 190],
+    dimension: 0,
+    visible: true
+  });
+  courierBlip = mp.blips.new(1, worldPosition, {
+    color: 5,
+    dimension: 0,
+    name: `Доставка ${state.deliveryNumber}/${state.totalDeliveries}: ${stop.name}`.slice(0, 64),
+    scale: 0.8,
+    shortRange: false
+  });
+}
+
+function courierStopIsNearby(maxDistance) {
+  return Boolean(
+    courierRoute &&
+    mp.players.local &&
+    mp.players.local.dimension === 0 &&
+    distanceSquaredBetween(
+      mp.players.local.position,
+      courierRoute.stop.position
+    ) <= maxDistance * maxDistance
+  );
+}
+
 function clearMchsIncidents() {
   mchsIncidents.forEach((incident) => {
     if (incident.marker) incident.marker.destroy();
@@ -1763,6 +1954,15 @@ function requestPlayerInteraction() {
       factionsOpen ||
       settingsOpen || hudNotificationOpen || playerInteractionOpen || garageOpen ||
       businessOpen || currentPhoneCall) return;
+
+  if (courierStopIsNearby(courierInteractionRadius)) {
+    if (mp.players.local.vehicle) {
+      mp.game.graphics.notify('Выйди из машины, чтобы передать посылку.');
+    } else {
+      mp.events.callRemote('ragerp:courier:deliver');
+    }
+    return;
+  }
 
   if (garageIsNearby(garageInteractionRadius)) {
     mp.events.callRemote(mp.players.local.vehicle
@@ -2561,6 +2761,10 @@ mp.events.add('browserDomReady', (browser) => {
       executePhone('setPassportShareRequest', queuedPassportShareRequest);
       queuedPassportShareRequest = undefined;
     }
+    if (queuedJobOffer !== undefined) {
+      executePhone('showJobOffer', queuedJobOffer);
+      queuedJobOffer = undefined;
+    }
     applyPhonePreferences();
   } else if (browser === inventoryBrowser) {
     executeInventory('setBootstrap', inventoryBootstrap);
@@ -2798,6 +3002,16 @@ mp.events.add('ragerp:phone:open', (payload) => {
   openPhone(payload);
 });
 
+mp.events.add('ragerp:phone:job-offer', (payload) => {
+  if (!phoneOpen) {
+    openPhone(payload);
+  } else if (phoneBrowserReady) {
+    executePhone('showJobOffer', payload);
+  } else {
+    queuedJobOffer = payload;
+  }
+});
+
 mp.events.add('ragerp:phone:passport:request', (payload) => {
   let request = null;
   try {
@@ -3000,6 +3214,8 @@ mp.events.add('ragerp:inventory:action', (action, payload) => {
 mp.events.add('ragerp:dealership:location', setDealershipLocation);
 mp.events.add('ragerp:garage:location', setGarageLocation);
 mp.events.add('ragerp:mchs:incidents', setMchsIncidentState);
+mp.events.add('ragerp:courier:state', setCourierRoute);
+mp.events.add('ragerp:jobs:office:location', setCourierOffice);
 mp.events.add('ragerp:home:state', setHousingState);
 mp.events.add('ragerp:business:locations', setBusinessLocations);
 
@@ -3122,6 +3338,13 @@ function setPhoneWaypoint(payload) {
 
 mp.events.add('ragerp:phone:set-waypoint', setPhoneWaypoint);
 mp.events.add('ragerp:phone:waypoint', setPhoneWaypoint);
+mp.events.add('ragerp:jobs:clear-waypoint', () => {
+  if (typeof mp.game.ui.setWaypointOff !== 'function') {
+    console.error('[RageRP courier] RAGE:MP waypoint clear API is unavailable.');
+    return;
+  }
+  mp.game.ui.setWaypointOff();
+});
 
 if (mp.game.streaming && typeof mp.game.streaming.requestIpl === 'function') {
   mp.game.streaming.requestIpl('v_16_low');
@@ -3142,6 +3365,7 @@ mp.events.add('ragerp:police:restrained', (restrained) => {
 });
 
 mp.events.add('render', () => {
+  checkCourierOfficeEntry();
   updateAdminFly();
   syncRadioVehicleState();
   syncVehicleDashboard();
