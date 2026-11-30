@@ -19,6 +19,7 @@ const Factions = require('./factions');
 const Mchs = require('./mchs');
 const Police = require('./police');
 const Businesses = require('./businesses');
+const GasStations = require('./gas_stations');
 const Housing = require('./housing');
 const Reputation = require('./reputation');
 
@@ -29,6 +30,10 @@ const courierRoutes = new Map();
 const courierActionCooldowns = new Map();
 const courierApplications = new Map();
 const courierOfficeVisits = new Set();
+const truckerApplications = new Map();
+const truckerDepotVisits = new Set();
+const fuelTruckerRoutes = new Map();
+const fuelTruckerCooldowns = new Map();
 const previewUpdates = new Map();
 const previewGenders = new Map();
 const rotationUpdates = new Map();
@@ -39,6 +44,7 @@ const openDealerships = new Set();
 const openGarages = new Set();
 const openBusinesses = new Set();
 const openBusinessIds = new Map();
+const openBusinessTypes = new Map();
 const housingSessions = new Map();
 const businessActionCooldowns = new Map();
 const inventoryActionCooldowns = new Map();
@@ -62,6 +68,9 @@ const vehicleFuelRecords = new WeakMap();
 const trackedFuelVehicles = new Map();
 const vehicleFuelDisplayStates = new Map();
 const vehicleRefuelCooldowns = new Map();
+const refuelPurchaseCooldowns = new Map();
+const openRefuelMenus = new Map();
+const fuelTruckerVehicles = new Map();
 const vehicleStatsRequestCooldowns = new Map();
 const vehicleSignalCooldowns = new Map();
 const openVehicleTrunks = new Map();
@@ -165,6 +174,15 @@ const businessManager = new Businesses.BusinessManager({
   filePath: path.join(dataDirectory, 'businesses.json'),
   saveAccounts
 });
+const gasStationManager = new GasStations.GasStationManager({
+  filePath: path.join(dataDirectory, 'gas-stations.json'),
+  locations: VehicleFuel.GAS_STATIONS,
+  saveAccounts,
+  canOwnBusiness(staticId) {
+    return !businessManager.ownsBusiness(staticId);
+  }
+});
+gasStationManager.releaseAllAssignedOrders();
 
 function backupAccountsBeforeVehicleMigration() {
   if (vehicleMigrationBackupCreated || !fs.existsSync(accountsFile)) return;
@@ -1902,38 +1920,80 @@ function isAtCourierOffice(player) {
     Courier.OFFICE_INTERACTION_RADIUS * Courier.OFFICE_INTERACTION_RADIUS;
 }
 
+function isAtFuelTruckerDepot(player) {
+  if (!player || player.dimension !== 0 || !player.position) return false;
+  return distanceSquared(player.position, GasStations.DEPOT.position) <=
+    GasStations.DEPOT.radius * GasStations.DEPOT.radius;
+}
+
 function courierJobPhoneState(player, options) {
   const account = getAccount(player);
   const character = account && account.character;
   if (!character) return null;
 
-  const application = courierApplications.get(player.id);
-  const route = courierRoutes.get(player.id);
+  const courierApplication = courierApplications.get(player.id);
+  const truckerApplication = truckerApplications.get(player.id);
+  const application = courierApplication || truckerApplication;
+  const activeJobId = String(character.job || 'unemployed');
+  const route = activeJobId === 'courier' ? courierRoutes.get(player.id) : null;
   const stop = route ? Courier.currentStop(route) : null;
+  const truckerRoute = activeJobId === 'fuel-trucker'
+    ? fuelTruckerRoutes.get(player.id)
+    : null;
+  const truckerStation = truckerRoute
+    ? gasStationManager.stationById(truckerRoute.stationId)
+    : null;
   const showOffer = Boolean(options && options.showOffer && application);
+  const applicationJobId = application && application.jobId;
   return {
-    jobId: String(character.job || 'unemployed'),
+    jobId: activeJobId,
     rewardPerDelivery: Courier.PAY_PER_DELIVERY,
     atOffice: isAtCourierOffice(player),
-    vacancies: character.job === 'unemployed' && !application
-      ? [{
-        jobId: 'courier',
-        title: 'Курьер',
-        description: 'Доставляй заказы по городу пешком у точки передачи. Используй личный транспорт.',
-        rewardPerDelivery: Courier.PAY_PER_DELIVERY,
-        minimumIntervalMinutes: Courier.MIN_DELIVERY_INTERVAL_MS / 60000
-      }]
+    atDepot: isAtFuelTruckerDepot(player),
+    vacancies: activeJobId === 'unemployed' && !application
+      ? [
+        {
+          jobId: 'courier',
+          title: 'Курьер',
+          description: 'Доставляй заказы по городу пешком у точки передачи. Используй личный транспорт.',
+          rewardPerDelivery: Courier.PAY_PER_DELIVERY,
+          minimumIntervalMinutes: Courier.MIN_DELIVERY_INTERVAL_MS / 60000
+        },
+        {
+          jobId: 'fuel-trucker',
+          title: 'Дальнобойщик · топливная сеть',
+          description: 'Возьми бензовоз на базе и доставляй заказы от владельцев АЗС.',
+          rewardPerDelivery: GasStations.TRUCKER_REWARD
+        }
+      ]
       : [],
     application: application ? { jobId: application.jobId } : null,
-    offer: showOffer
+    offer: showOffer && applicationJobId === 'courier'
       ? { jobId: 'courier', uniforms: Courier.publicUniforms() }
-      : null,
+      : showOffer && applicationJobId === 'fuel-trucker'
+        ? { jobId: 'fuel-trucker' }
+        : null,
     route: route && stop
       ? {
         active: true,
         deliveryNumber: route.nextStopIndex + 1,
         totalDeliveries: route.stopIds.length,
         stopName: stop.name
+      }
+      : null,
+    fuelTrucker: activeJobId === 'fuel-trucker'
+      ? {
+        atDepot: isAtFuelTruckerDepot(player),
+        rewardPerDelivery: GasStations.TRUCKER_REWARD,
+        orderLiters: GasStations.FUEL_ORDER_LITERS,
+        activeOrder: truckerRoute && truckerStation
+          ? {
+            orderId: truckerRoute.orderId,
+            stationName: truckerStation.name,
+            liters: GasStations.FUEL_ORDER_LITERS
+          }
+          : null,
+        orders: gasStationManager.publicOpenOrders()
       }
       : null
   };
@@ -2583,7 +2643,9 @@ function sendBusinessLocations(player) {
   sendBusinessUiEvent(
     player,
     'ragerp:business:locations',
-    [JSON.stringify(businessManager.publicLocations())]
+    [JSON.stringify(
+      businessManager.publicLocations().concat(gasStationManager.publicLocations())
+    )]
   );
 }
 
@@ -2594,6 +2656,28 @@ function refreshBusinessLocations() {
       sendBusinessLocations(player);
     } catch (error) {
       console.error('[RageRP businesses] Could not update business locations:', error);
+    }
+  });
+}
+
+function refreshOpenGasStationPanels(stationId) {
+  mp.players.forEach((player) => {
+    if (!openBusinesses.has(player.id) ||
+        openBusinessTypes.get(player.id) !== 'gas-station' ||
+        openBusinessIds.get(player.id) !== stationId) return;
+    const account = getAccount(player);
+    if (!account || !account.character) return;
+    const state = gasStationManager.stateFor(
+      stationId,
+      ensureStaticId(account),
+      account.character
+    );
+    if (state) {
+      sendBusinessUiEvent(
+        player,
+        'ragerp:business:state',
+        [JSON.stringify(state)]
+      );
     }
   });
 }
@@ -2619,27 +2703,45 @@ function openBusinessPanel(player) {
     player.position,
     Businesses.INTERACTION_RADIUS
   );
-  if (!business) {
+  const gasStation = gasStationManager.nearestStation(
+    player.position,
+    GasStations.INTERACTION_RADIUS
+  );
+  const businessDistance = business
+    ? distanceSquared(player.position, business.position)
+    : Infinity;
+  const stationDistance = gasStation
+    ? distanceSquared(player.position, gasStation.position)
+    : Infinity;
+  const selected = stationDistance < businessDistance ? gasStation : business;
+  if (!selected) {
     message(player, 'Рядом нет точки бизнеса.');
     return false;
   }
 
   const account = getAccount(player);
-  const state = businessManager.stateFor(
-    business.id,
-    ensureStaticId(account),
-    character
-  );
+  const staticId = ensureStaticId(account);
+  const type = selected === gasStation ? 'gas-station' : 'business';
+  const state = type === 'gas-station'
+    ? gasStationManager.stateFor(selected.id, staticId, character)
+    : businessManager.stateFor(
+      selected.id,
+      staticId,
+      character,
+      gasStationManager.ownsStation(staticId) ? 1 : 0
+    );
   if (!state) {
     message(player, 'Не удалось загрузить данные бизнеса.');
     return false;
   }
 
   openBusinesses.add(player.id);
-  openBusinessIds.set(player.id, business.id);
+  openBusinessIds.set(player.id, selected.id);
+  openBusinessTypes.set(player.id, type);
   if (!sendBusinessUiEvent(player, 'ragerp:business:open', [JSON.stringify(state)])) {
     openBusinesses.delete(player.id);
     openBusinessIds.delete(player.id);
+    openBusinessTypes.delete(player.id);
     message(player, 'Не удалось открыть интерфейс бизнеса.');
     return false;
   }
@@ -2665,7 +2767,16 @@ function businessActionMessage(error) {
     'invalid-balance': 'Не удалось проверить баланс.',
     'inventory-full': 'В инвентаре недостаточно места.',
     'no-space': 'В инвентаре недостаточно свободных слотов.',
-    'too-heavy': 'Покупка превысит допустимый вес инвентаря.'
+    'too-heavy': 'Покупка превысит допустимый вес инвентаря.',
+    'station-not-found': 'АЗС не найдена.',
+    'order-limit': 'На станции слишком много заказов. Попробуй позже.',
+    'station-capacity': 'На станции недостаточно места для новой поставки.',
+    'order-not-found': 'Заказ не найден.',
+    'order-not-cancellable': 'Этот заказ уже принят водителем или завершён.',
+    'order-unavailable': 'Заказ уже принят другим водителем.',
+    'driver-busy': 'Сначала заверши уже принятый рейс.',
+    'out-of-stock': 'На этой АЗС недостаточно топлива.',
+    'invalid-balance': 'Операцию нельзя провести из-за ограничения баланса.'
   };
   return messages[error] || 'Операцию выполнить не удалось.';
 }
@@ -4277,13 +4388,183 @@ function applyCourierUniform(player, character, uniformId) {
   player.setClothes(11, uniform.top, 0, 0);
 }
 
+function fuelTruckerVehicleSpawnPosition() {
+  const offsets = [
+    { x: 7, y: 1 },
+    { x: 7, y: 10 },
+    { x: 7, y: 19 },
+    { x: 7, y: 28 }
+  ];
+  for (const offset of offsets) {
+    const position = {
+      x: GasStations.DEPOT.position.x + offset.x,
+      y: GasStations.DEPOT.position.y + offset.y,
+      z: GasStations.DEPOT.position.z
+    };
+    let occupied = false;
+    mp.vehicles.forEach((vehicle) => {
+      if (vehicle.dimension === 0 &&
+          distanceSquared(vehicle.position, position) < 64) {
+        occupied = true;
+      }
+    });
+    if (!occupied) return position;
+  }
+  return null;
+}
+
+function destroyFuelTruckerVehicle(route) {
+  if (route && route.vehicle && mp.vehicles.exists(route.vehicle)) {
+    route.vehicle.destroy();
+  }
+}
+
+function releaseFuelTruckerRoute(player, staticId, notify) {
+  const route = fuelTruckerRoutes.get(player.id);
+  if (!route) return false;
+  try {
+    gasStationManager.releaseOrder(route.orderId, staticId);
+  } catch (error) {
+    console.error('[RageRP trucker] Could not release an unfinished fuel order:', error);
+  }
+  destroyFuelTruckerVehicle(route);
+  fuelTruckerRoutes.delete(player.id);
+  player.call('ragerp:trucker:route', [JSON.stringify(null)]);
+  if (notify) message(player, notify);
+  return true;
+}
+
+function startFuelTruckerOrder(player, orderId) {
+  const character = characterFor(player);
+  const account = getAccount(player);
+  if (!character || !account || character.job !== 'fuel-trucker') {
+    phoneNotice(player, 'Для этого рейса нужно быть трудоустроенным дальнобойщиком.');
+    return false;
+  }
+  if (!isAtFuelTruckerDepot(player) || player.vehicle) {
+    phoneNotice(player, 'Принять заказ и получить бензовоз можно только на базе, пешком.');
+    return false;
+  }
+  if (fuelTruckerRoutes.has(player.id)) {
+    phoneNotice(player, 'Сначала заверши текущий рейс.');
+    return false;
+  }
+  if (typeof orderId !== 'string' || orderId.length > 24) {
+    phoneNotice(player, 'Выбери корректный заказ АЗС.');
+    return false;
+  }
+
+  const staticId = ensureStaticId(account);
+  let assignment;
+  try {
+    assignment = gasStationManager.assignOrder(orderId, staticId);
+  } catch (error) {
+    console.error('[RageRP trucker] Could not assign a fuel order:', error);
+    phoneNotice(player, 'Не удалось сохранить заказ. Попробуй позже.');
+    return false;
+  }
+  if (assignment.error) {
+    phoneNotice(player, businessActionMessage(assignment.error));
+    updatePhone(player, { jobs: courierJobPhoneState(player) });
+    return false;
+  }
+
+  const position = fuelTruckerVehicleSpawnPosition();
+  if (!position || typeof player.putIntoVehicle !== 'function') {
+    try {
+      gasStationManager.releaseOrder(orderId, staticId);
+    } catch (error) {
+      console.error('[RageRP trucker] Could not return an unspawned order:', error);
+    }
+    phoneNotice(player, position
+      ? 'Не удалось выдать бензовоз: функция посадки недоступна.'
+      : 'На базе нет свободного места для бензовоза.');
+    return false;
+  }
+
+  let vehicle;
+  try {
+    vehicle = mp.vehicles.new(
+      mp.joaat('phantom'),
+      new mp.Vector3(position.x, position.y, position.z),
+      {
+        heading: GasStations.DEPOT.heading,
+        dimension: 0,
+        numberPlate: `FT${staticId.replace('-', '')}`,
+        locked: false,
+        engine: true
+      }
+    );
+  } catch (error) {
+    try {
+      gasStationManager.releaseOrder(orderId, staticId);
+    } catch (releaseError) {
+      console.error('[RageRP trucker] Could not return an order after truck creation failed:', releaseError);
+    }
+    console.error('[RageRP trucker] Could not spawn the work truck:', error);
+    phoneNotice(player, 'Не удалось создать служебный бензовоз. Заказ возвращён в список.');
+    return false;
+  }
+  if (!vehicle) {
+    try {
+      gasStationManager.releaseOrder(orderId, staticId);
+    } catch (error) {
+      console.error('[RageRP trucker] Could not return an order after truck creation failed:', error);
+    }
+    phoneNotice(player, 'RAGE:MP не смог выдать служебный бензовоз.');
+    return false;
+  }
+
+  try {
+    player.putIntoVehicle(vehicle, -1);
+  } catch (error) {
+    vehicle.destroy();
+    try {
+      gasStationManager.releaseOrder(orderId, staticId);
+    } catch (releaseError) {
+      console.error('[RageRP trucker] Could not return an order after seat assignment failed:', releaseError);
+    }
+    console.error('[RageRP trucker] Could not seat the driver in the work truck:', error);
+    phoneNotice(player, 'Не удалось посадить тебя в бензовоз. Заказ возвращён в список.');
+    return false;
+  }
+
+  const station = gasStationManager.stationById(assignment.stationId);
+  if (!station) {
+    vehicle.destroy();
+    try {
+      gasStationManager.releaseOrder(orderId, staticId);
+    } catch (error) {
+      console.error('[RageRP trucker] Could not release an order whose station disappeared:', error);
+    }
+    phoneNotice(player, 'АЗС для этого заказа больше недоступна.');
+    return false;
+  }
+  const route = {
+    orderId,
+    stationId: assignment.stationId,
+    driverStaticId: staticId,
+    vehicle
+  };
+  fuelTruckerRoutes.set(player.id, route);
+  player.call('ragerp:trucker:route', [JSON.stringify({
+    orderId,
+    stationName: station.name,
+    position: station.position
+  })]);
+  message(player, `Бензовоз выдан. Доставь ${GasStations.FUEL_ORDER_LITERS} л на «${station.name}».`);
+  updatePhone(player, { jobs: courierJobPhoneState(player) });
+  closePhoneForJob(player);
+  return true;
+}
+
 function handleCourierJobAction(player, action, data) {
   const account = getAccount(player);
   const character = account && account.character;
   if (!character) return true;
 
   if (action === 'job-apply') {
-    if (data.jobId !== 'courier') {
+    if (!['courier', 'fuel-trucker'].includes(data.jobId)) {
       phoneNotice(player, 'Эта вакансия пока недоступна.');
       return true;
     }
@@ -4291,26 +4572,46 @@ function handleCourierJobAction(player, action, data) {
       phoneNotice(player, 'Сначала нужно завершить текущее трудоустройство.');
       return true;
     }
-    if (!courierApplications.has(player.id)) {
-      courierApplications.set(player.id, { jobId: 'courier', createdAt: Date.now() });
-      player.call('ragerp:phone:waypoint', [JSON.stringify({
-        x: Courier.OFFICE.position.x,
-        y: Courier.OFFICE.position.y
-      })]);
+    if (courierApplications.has(player.id) || truckerApplications.has(player.id)) {
+      phoneNotice(player, 'У тебя уже есть активный отклик на работу.');
+      return true;
     }
+    const applicationMap = data.jobId === 'courier'
+      ? courierApplications
+      : truckerApplications;
+    applicationMap.set(player.id, { jobId: data.jobId, createdAt: Date.now() });
+    const location = data.jobId === 'courier'
+      ? Courier.OFFICE.position
+      : GasStations.DEPOT.position;
+    player.call('ragerp:phone:waypoint', [JSON.stringify({
+      x: location.x,
+      y: location.y
+    })]);
     updatePhone(player, { jobs: courierJobPhoneState(player) });
-    phoneNotice(player, 'Отклик принят. GPS отмечает курьерскую службу.');
-    message(player, 'Отклик принят. GPS отмечает курьерскую службу.');
-    if (isAtCourierOffice(player)) openCourierEmploymentOffer(player);
-    else closePhoneForJob(player);
+    const employerName = data.jobId === 'courier'
+      ? 'курьерскую службу'
+      : 'базу дальнобойщиков';
+    phoneNotice(player, `Отклик принят. GPS отмечает ${employerName}.`);
+    message(player, `Отклик принят. GPS отмечает ${employerName}.`);
+    if (data.jobId === 'courier' && isAtCourierOffice(player)) {
+      openCourierEmploymentOffer(player);
+    } else if (data.jobId === 'fuel-trucker' && isAtFuelTruckerDepot(player)) {
+      openTruckerEmploymentOffer(player);
+    } else {
+      closePhoneForJob(player);
+    }
     return true;
   }
 
   if (action === 'job-cancel-application') {
-    if (!courierApplications.delete(player.id)) {
+    const cancelledCourier = courierApplications.delete(player.id);
+    const cancelledTrucker = truckerApplications.delete(player.id);
+    if (!cancelledCourier && !cancelledTrucker) {
       phoneNotice(player, 'Активного отклика нет.');
       return true;
     }
+    courierOfficeVisits.delete(player.id);
+    truckerDepotVisits.delete(player.id);
     player.call('ragerp:jobs:clear-waypoint');
     updatePhone(player, { jobs: courierJobPhoneState(player) });
     phoneNotice(player, 'Отклик отозван.');
@@ -4319,13 +4620,44 @@ function handleCourierJobAction(player, action, data) {
   }
 
   if (action === 'job-hire') {
-    const application = courierApplications.get(player.id);
+    const application = courierApplications.get(player.id) ||
+      truckerApplications.get(player.id);
+    const jobId = typeof data.jobId === 'string'
+      ? data.jobId
+      : application && application.jobId;
+    if (jobId === 'fuel-trucker') {
+      if (character.job !== 'unemployed' || !application ||
+          application.jobId !== 'fuel-trucker' || !isAtFuelTruckerDepot(player)) {
+        phoneNotice(player, 'Трудоустройство недоступно: проверь отклик и подойди на базу.');
+        return true;
+      }
+      const previousJob = character.job;
+      character.job = 'fuel-trucker';
+      try {
+        saveAccounts();
+      } catch (error) {
+        character.job = previousJob;
+        console.error('[RageRP trucker] Could not save employment:', error);
+        phoneNotice(player, 'Не удалось сохранить трудоустройство. Попробуй ещё раз.');
+        return true;
+      }
+      truckerApplications.delete(player.id);
+      truckerDepotVisits.delete(player.id);
+      player.call('ragerp:jobs:clear-waypoint');
+      phoneNotice(player, 'Ты устроился дальнобойщиком. Открытые рейсы доступны в телефоне на базе.');
+      updateHud(player);
+      updatePhone(player, { jobs: courierJobPhoneState(player) });
+      closePhoneForJob(player);
+      return true;
+    }
+
     const uniformId = typeof data.uniformId === 'string' &&
       data.uniformId.length <= 32
       ? data.uniformId
       : '';
     if (character.job !== 'unemployed' || !application ||
-        application.jobId !== 'courier' || !isAtCourierOffice(player)) {
+        application.jobId !== 'courier' || jobId !== 'courier' ||
+        !isAtCourierOffice(player)) {
       phoneNotice(player, 'Трудоустройство недоступно: проверь отклик и подойди к работодателю.');
       return true;
     }
@@ -4379,6 +4711,34 @@ function handleCourierJobAction(player, action, data) {
   }
 
   if (action === 'job-resign') {
+    if (character.job === 'fuel-trucker') {
+      if (!isAtFuelTruckerDepot(player)) {
+        phoneNotice(player, 'Уволиться можно только на базе дальнобойщиков.');
+        return true;
+      }
+      if (fuelTruckerRoutes.has(player.id)) {
+        phoneNotice(player, 'Сначала доставь принятый груз.');
+        return true;
+      }
+      const previousJob = character.job;
+      character.job = 'unemployed';
+      try {
+        saveAccounts();
+      } catch (error) {
+        character.job = previousJob;
+        console.error('[RageRP trucker] Could not save resignation:', error);
+        phoneNotice(player, 'Не удалось сохранить увольнение. Трудоустройство не изменено.');
+        return true;
+      }
+      truckerApplications.delete(player.id);
+      player.call('ragerp:jobs:clear-waypoint');
+      phoneNotice(player, 'Ты уволился из топливной сети.');
+      updateHud(player);
+      updatePhone(player, { jobs: courierJobPhoneState(player) });
+      closePhoneForJob(player);
+      return true;
+    }
+
     if (character.job !== 'courier' || !isAtCourierOffice(player)) {
       phoneNotice(player, 'Уволиться можно только у работодателя.');
       return true;
@@ -4416,6 +4776,11 @@ function handleCourierJobAction(player, action, data) {
     updateHud(player);
     updateCourierJobPhone(player);
     closePhoneForJob(player);
+    return true;
+  }
+
+  if (action === 'job-accept-fuel-order') {
+    startFuelTruckerOrder(player, data.orderId);
     return true;
   }
 
@@ -4802,6 +5167,60 @@ mp.events.add('ragerp:courier:deliver', (player) => {
   handleCourierDelivery(player);
 });
 
+mp.events.add('ragerp:trucker:deliver', (player) => {
+  const now = Date.now();
+  if (now - (fuelTruckerCooldowns.get(player.id) || 0) < 750) return;
+  fuelTruckerCooldowns.set(player.id, now);
+
+  const account = getAccount(player);
+  const character = account && account.character;
+  const route = fuelTruckerRoutes.get(player.id);
+  if (!character || character.job !== 'fuel-trucker' || !route ||
+      player.dimension !== 0 || player.vehicle) {
+    message(player, 'Нет активного груза для выгрузки.');
+    return;
+  }
+  const station = gasStationManager.stationById(route.stationId);
+  const vehicle = route.vehicle;
+  if (!station || !vehicle || !mp.vehicles.exists(vehicle) ||
+      vehicle.dimension !== 0 ||
+      distanceSquared(player.position, station.position) >
+        GasStations.INTERACTION_RADIUS * GasStations.INTERACTION_RADIUS ||
+      distanceSquared(vehicle.position, station.position) > 30 * 30) {
+    message(player, 'Подойди к АЗС и припаркуй рядом служебный бензовоз.');
+    return;
+  }
+
+  const staticId = ensureStaticId(account);
+  let result;
+  try {
+    result = gasStationManager.deliverOrder(
+      station.id,
+      route.orderId,
+      staticId,
+      character
+    );
+  } catch (error) {
+    console.error('[RageRP trucker] Could not complete a fuel delivery:', error);
+    message(player, 'Доставка отменена: не удалось сохранить операцию. Попробуй позже.');
+    return;
+  }
+  if (result.error) {
+    message(player, businessActionMessage(result.error));
+    return;
+  }
+
+  fuelTruckerRoutes.delete(player.id);
+  destroyFuelTruckerVehicle(route);
+  refreshOpenGasStationPanels(station.id);
+  player.call('ragerp:trucker:route', [JSON.stringify(null)]);
+  player.call('ragerp:jobs:clear-waypoint');
+  updateHud(player);
+  message(player,
+    `Доставка принята: ${result.liters.toLocaleString('ru-RU')} л. Получено ${formatMoney(result.reward)}.`);
+  updateCourierJobPhone(player);
+});
+
 mp.events.add('playerJoin', (player) => {
   const account = getAccount(player);
   const staticId = ensureStaticId(account);
@@ -4909,6 +5328,10 @@ mp.events.add('ragerp:client:ui-ready', (player) => {
   player.call('ragerp:jobs:office:location', [JSON.stringify({
     position: Courier.OFFICE.position,
     radius: Courier.OFFICE_INTERACTION_RADIUS
+  })]);
+  player.call('ragerp:jobs:trucker:depot:location', [JSON.stringify({
+    position: GasStations.DEPOT.position,
+    radius: GasStations.DEPOT.radius
   })]);
   player.call('ragerp:dealership:location', [JSON.stringify({
     position: Dealership.DEALERSHIP_POSITION,
@@ -5072,6 +5495,7 @@ mp.events.add('ragerp:dealership:request-open', (player) => {
     openDealerships.delete(player.id);
     openBusinesses.delete(player.id);
     openBusinessIds.delete(player.id);
+    openBusinessTypes.delete(player.id);
     businessActionCooldowns.delete(player.id);
     console.error('[RageRP dealership] Could not open vehicle catalog:', error);
     message(player, 'Не удалось открыть каталог автосалона.');
@@ -5166,6 +5590,8 @@ mp.events.add('ragerp:dealership:purchase', (player, vehicleId, paymentMethod) =
 
 mp.events.add('ragerp:dealership:close', (player) => {
   openDealerships.delete(player.id);
+  openRefuelMenus.delete(player.id);
+  refuelPurchaseCooldowns.delete(player.id);
 });
 
 mp.events.add('ragerp:factions:close-request', (player) => {
@@ -5359,6 +5785,7 @@ mp.events.add('ragerp:business:request-open', (player) => {
 mp.events.add('ragerp:business:close', (player) => {
   openBusinesses.delete(player.id);
   openBusinessIds.delete(player.id);
+  openBusinessTypes.delete(player.id);
   businessActionCooldowns.delete(player.id);
 });
 
@@ -5378,13 +5805,14 @@ mp.events.add('ragerp:business:action', (player, action, payload) => {
   }
   businessActionCooldowns.set(player.id, now);
 
-  const nearbyBusiness = businessManager.nearestBusiness(
-    player.position,
-    Businesses.INTERACTION_RADIUS
-  );
+  const businessType = openBusinessTypes.get(player.id) || 'business';
+  const nearbyBusiness = businessType === 'gas-station'
+    ? gasStationManager.nearestStation(player.position, GasStations.INTERACTION_RADIUS)
+    : businessManager.nearestBusiness(player.position, Businesses.INTERACTION_RADIUS);
   if (!nearbyBusiness || nearbyBusiness.id !== businessId) {
     openBusinesses.delete(player.id);
     openBusinessIds.delete(player.id);
+    openBusinessTypes.delete(player.id);
     player.call('ragerp:business:close', []);
     message(player, 'Ты отошёл от бизнеса.');
     return;
@@ -5408,16 +5836,97 @@ mp.events.add('ragerp:business:action', (player, action, payload) => {
   const ownerName = `${character.firstName} ${character.lastName}`;
   let result;
   let accountChanged = false;
+  if (businessType === 'gas-station') {
+    try {
+      if (action === 'purchase') {
+        result = gasStationManager.purchase(
+          businessId,
+          staticId,
+          ownerName,
+          character,
+          data.paymentMethod
+        );
+        accountChanged = !result.error;
+      } else if (action === 'deposit' || action === 'withdraw') {
+        result = gasStationManager.transferBalance(
+          businessId,
+          staticId,
+          character,
+          data.paymentMethod,
+          Number(data.amount),
+          action
+        );
+        accountChanged = !result.error;
+      } else if (action === 'order-fuel') {
+        result = gasStationManager.orderFuel(businessId, staticId);
+      } else if (action === 'cancel-fuel-order') {
+        result = gasStationManager.cancelOrder(
+          businessId,
+          String(data.orderId || ''),
+          staticId
+        );
+      } else {
+        result = { error: 'invalid-request' };
+      }
+    } catch (error) {
+      console.error(`[RageRP gas stations] Action "${action}" failed:`, error);
+      sendBusinessUiEvent(
+        player,
+        'ragerp:business:notice',
+        ['Операция отменена: не удалось сохранить данные АЗС.']
+      );
+      const failedState = gasStationManager.stateFor(businessId, staticId, character);
+      if (failedState) {
+        sendBusinessUiEvent(
+          player,
+          'ragerp:business:state',
+          [JSON.stringify(failedState)]
+        );
+      }
+      return;
+    }
+
+    const stationSuccessMessages = {
+      purchase: `АЗС куплена за ${formatMoney(result.price)}.`,
+      deposit: `Внесено ${formatMoney(result.amount)} на счёт АЗС.`,
+      withdraw: `Снято ${formatMoney(result.amount)} со счёта АЗС.`,
+      'order-fuel': 'Заказ бензовоза создан. Счёт АЗС уменьшен на 15 000 ₽.',
+      'cancel-fuel-order': `Заказ отменён. Возвращено ${formatMoney(result.refund)}.`
+    };
+    sendBusinessUiEvent(
+      player,
+      'ragerp:business:notice',
+      [result.error
+        ? businessActionMessage(result.error)
+        : stationSuccessMessages[action] || businessActionMessage('invalid-request')]
+    );
+    if (accountChanged) updateHud(player);
+    const stationState = gasStationManager.stateFor(businessId, staticId, character);
+    if (stationState) {
+      sendBusinessUiEvent(
+        player,
+        'ragerp:business:state',
+        [JSON.stringify(stationState)]
+      );
+    }
+    if (action === 'purchase') refreshBusinessLocations();
+    return;
+  }
+
   try {
     if (action === 'purchase') {
-      result = businessManager.purchase(
-        businessId,
-        staticId,
-        ownerName,
-        character,
-        data.paymentMethod
-      );
-      accountChanged = !result.error;
+      if (gasStationManager.ownsStation(staticId)) {
+        result = { error: 'owner-limit' };
+      } else {
+        result = businessManager.purchase(
+          businessId,
+          staticId,
+          ownerName,
+          character,
+          data.paymentMethod
+        );
+        accountChanged = !result.error;
+      }
     } else if (action === 'set-price') {
       result = businessManager.setProductPrice(
         businessId,
@@ -5462,7 +5971,12 @@ mp.events.add('ragerp:business:action', (player, action, payload) => {
       'ragerp:business:notice',
       ['Операция отменена: не удалось сохранить данные.']
     );
-    const failedState = businessManager.stateFor(businessId, staticId, character);
+    const failedState = businessManager.stateFor(
+      businessId,
+      staticId,
+      character,
+      gasStationManager.ownsStation(staticId) ? 1 : 0
+    );
     if (failedState) {
       sendBusinessUiEvent(
         player,
@@ -5495,7 +6009,12 @@ mp.events.add('ragerp:business:action', (player, action, payload) => {
       console.error('[RageRP businesses] Transaction saved, but HUD refresh failed:', error);
     }
   }
-  const state = businessManager.stateFor(businessId, staticId, character);
+  const state = businessManager.stateFor(
+    businessId,
+    staticId,
+    character,
+    gasStationManager.ownsStation(staticId) ? 1 : 0
+  );
   if (state) {
     sendBusinessUiEvent(
       player,
@@ -5661,12 +6180,55 @@ function openCourierEmploymentOffer(player) {
   return true;
 }
 
+function openTruckerEmploymentOffer(player) {
+  const character = characterFor(player);
+  const application = truckerApplications.get(player.id);
+  if (!character || character.job !== 'unemployed' || !application ||
+      application.jobId !== 'fuel-trucker' || !isAtFuelTruckerDepot(player) ||
+      truckerDepotVisits.has(player.id)) {
+    return false;
+  }
+  if (openInventories.has(player.id) || openDealerships.has(player.id) ||
+      openFactionPanels.has(player.id) || openBusinesses.has(player.id)) {
+    message(player, 'Закрой текущее меню, чтобы открыть форму трудоустройства.');
+    return false;
+  }
+
+  truckerDepotVisits.add(player.id);
+  const jobs = courierJobPhoneState(player, { showOffer: true });
+  if (openPhones.has(player.id)) {
+    player.call('ragerp:phone:job-offer', [JSON.stringify(Object.assign(
+      phoneStateFor(player),
+      { initialApp: 'jobs', jobs }
+    ))]);
+    return true;
+  }
+
+  const account = getAccount(player);
+  if (!Array.isArray(account.messages)) account.messages = [];
+  ensureStaticId(account);
+  openPhones.add(player.id);
+  player.call('ragerp:phone:open', [JSON.stringify(Object.assign(
+    phoneStateFor(player),
+    { initialApp: 'jobs', jobs }
+  ))]);
+  return true;
+}
+
 mp.events.add('ragerp:jobs:office:request', (player) => {
   openCourierEmploymentOffer(player);
 });
 
 mp.events.add('ragerp:jobs:office:leave', (player) => {
   if (!isAtCourierOffice(player)) courierOfficeVisits.delete(player.id);
+});
+
+mp.events.add('ragerp:jobs:trucker:depot:request', (player) => {
+  openTruckerEmploymentOffer(player);
+});
+
+mp.events.add('ragerp:jobs:trucker:depot:leave', (player) => {
+  if (!isAtFuelTruckerDepot(player)) truckerDepotVisits.delete(player.id);
 });
 
 mp.events.add('ragerp:phone:call:answer', (player, callId, accepted) => {
@@ -5856,11 +6418,56 @@ mp.events.add('ragerp:vehicle-passport:share-to', (player, targetId) => {
   requestVehiclePassportShare(player, target);
 });
 
+function refuelVehicleName(model) {
+  const names = {
+    blista: 'Dinka Blista',
+    bmwm5g90: 'BMW M5 G90',
+    ragerp_vaz2106: 'ВАЗ-2106',
+    ragerp_vaz2114: 'ВАЗ-2114',
+    '2103': 'ВАЗ-2103',
+    vaz2114: 'ВАЗ-2114'
+  };
+  return names[String(model || '').toLowerCase()] || String(model || 'Автомобиль');
+}
+
+function refuelStateFor(player, context) {
+  if (!player || !context || !context.vehicle || !mp.vehicles.exists(context.vehicle)) {
+    return null;
+  }
+  const record = vehicleFuelRecords.get(context.vehicle);
+  const account = record && accounts[record.accountKey];
+  const character = account && account.character;
+  const station = gasStationManager.stationById(context.stationId);
+  if (!record || !character || !station) return null;
+  const currentFuelLiters = VehicleFuel.fuelLitersForPercent(record.model, record.fuel);
+  const tankCapacityLiters = VehicleFuel.tankCapacityForModel(record.model);
+  if (currentFuelLiters === null || !tankCapacityLiters) return null;
+
+  return {
+    stationId: station.id,
+    stationName: station.name,
+    stationStockLiters: station.fuelStockLiters,
+    vehicleName: refuelVehicleName(record.model),
+    currentFuelLiters,
+    tankCapacityLiters,
+    maxLiters: VehicleFuel.maxRefillLiters(
+      record.model,
+      record.fuel,
+      station.fuelStockLiters
+    ),
+    pricePerLiter: GasStations.FUEL_PRICE_PER_LITER,
+    player: {
+      cash: Number(character.cash) || 0,
+      bank: Number(character.bank) || 0
+    }
+  };
+}
+
 mp.events.add('ragerp:vehicle:service', (player) => {
   if (!characterFor(player) || player.dimension !== 0 ||
       openPhones.has(player.id) || openInventories.has(player.id) ||
       openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
-      openBusinesses.has(player.id)) return;
+      openBusinesses.has(player.id) || openRefuelMenus.has(player.id)) return;
 
   const now = Date.now();
   const lastAttempt = vehicleRefuelCooldowns.get(player.id) || 0;
@@ -5895,7 +6502,8 @@ mp.events.add('ragerp:vehicle:service', (player) => {
   if (!character) return;
   const cash = Number(character.cash);
 
-  if (VehicleStats.isNearCarWash(player.position)) {
+  const isNearGasStation = VehicleFuel.isNearGasStation(player.position);
+  if (VehicleStats.isNearCarWash(player.position) && !isNearGasStation) {
     if (record.stats.dirtLevel <= 0) {
       message(player, 'Автомобиль уже чистый.');
       return;
@@ -5934,46 +6542,155 @@ mp.events.add('ragerp:vehicle:service', (player) => {
     return;
   }
 
-  if (!VehicleFuel.isNearGasStation(player.position)) {
+  if (!isNearGasStation) {
     message(player, 'Подъедь к стандартной АЗС или автомойке GTA V.');
     return;
   }
 
-  const quote = VehicleFuel.refillQuote(record.fuel, cash);
-  if (!quote) {
-    message(player, 'Не удалось проверить наличные для оплаты топлива.');
+  const station = gasStationManager.nearestStation(
+    player.position,
+    VehicleFuel.GAS_STATION_RADIUS_METERS
+  );
+  if (!station) {
+    message(player, 'Не удалось определить эту АЗС.');
     return;
   }
-  if (quote.amount <= 0) {
-    message(player, 'Топливный бак уже полон.');
+  const context = { stationId: station.id, vehicle };
+  const refuelState = refuelStateFor(player, context);
+  if (!refuelState) {
+    message(player, 'Не удалось загрузить данные заправки.');
     return;
   }
-  if (!quote.affordable) {
-    message(player, `Недостаточно наличных. Заправка стоит ${formatMoney(quote.cost)}.`);
+  if (refuelState.maxLiters <= 0) {
+    message(player, station.fuelStockLiters <= 0
+      ? 'На этой АЗС временно закончилось топливо.'
+      : 'Топливный бак уже полон.');
     return;
   }
-
-  const previousCash = character.cash;
-  const previousFuel = record.fuel;
-  character.cash = cash - quote.cost;
-  record.fuel = VehicleFuel.setFuelForAccount(account, record.model, 100, record.vehicleId);
+  openRefuelMenus.set(player.id, context);
   try {
-    saveAccounts();
-    lastFuelAccountsSaveAt = now;
-    vehicleAccountsDirty = false;
+    player.call('ragerp:refuel:open', [JSON.stringify(refuelState)]);
   } catch (error) {
-    character.cash = previousCash;
-    record.fuel = previousFuel;
-    VehicleFuel.setFuelForAccount(account, record.model, previousFuel, record.vehicleId);
-    console.error('[RageRP vehicle] Could not save refueling transaction:', error);
-    message(player, 'Заправка отменена: не удалось сохранить оплату. Попробуй позже.');
+    openRefuelMenus.delete(player.id);
+    console.error('[RageRP refuel] Could not open refueling interface:', error);
+    message(player, 'Не удалось открыть интерфейс заправки.');
+  }
+});
+
+mp.events.add('ragerp:refuel:purchase', (player, payload) => {
+  const context = openRefuelMenus.get(player.id);
+  if (!context || typeof payload !== 'string' || payload.length > 256 ||
+      !characterFor(player) || player.dimension !== 0) return;
+  const now = Date.now();
+  if (now - (refuelPurchaseCooldowns.get(player.id) || 0) < 500) return;
+  refuelPurchaseCooldowns.set(player.id, now);
+
+  let data;
+  try {
+    data = JSON.parse(payload);
+  } catch (error) {
+    player.call('ragerp:refuel:notice', ['Некорректный запрос заправки.']);
+    return;
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    player.call('ragerp:refuel:notice', ['Некорректный запрос заправки.']);
     return;
   }
 
+  const vehicle = context.vehicle;
+  const record = vehicle && mp.vehicles.exists(vehicle)
+    ? vehicleFuelRecords.get(vehicle)
+    : null;
+  const accountKey = sessions.get(player.id);
+  const account = accountKey && accounts[accountKey];
+  const character = account && account.character;
+  const station = gasStationManager.stationById(context.stationId);
+  const nearest = gasStationManager.nearestStation(
+    player.position,
+    VehicleFuel.GAS_STATION_RADIUS_METERS
+  );
+  if (!record || !character || player.vehicle !== vehicle || player.seat !== -1 ||
+      !station || !nearest || nearest.id !== station.id ||
+      !VehicleFuel.isAccountOwner(accountKey, record.accountKey) ||
+      vehicle.engine === true) {
+    openRefuelMenus.delete(player.id);
+    player.call('ragerp:refuel:close', []);
+    message(player, 'Заправка отменена: автомобиль или АЗС больше не подходят.');
+    return;
+  }
+
+  const liters = Number(data.liters);
+  const currentFuelLiters = VehicleFuel.fuelLitersForPercent(record.model, record.fuel);
+  const capacityLiters = VehicleFuel.tankCapacityForModel(record.model);
+  const maximumLiters = VehicleFuel.maxRefillLiters(
+    record.model,
+    record.fuel,
+    station.fuelStockLiters
+  );
+  if (!Number.isSafeInteger(liters) || liters < 1 || liters > maximumLiters ||
+      currentFuelLiters === null || !capacityLiters) {
+    player.call('ragerp:refuel:notice', ['Выбранный объём превышает свободное место в баке или запас АЗС.']);
+    const updatedState = refuelStateFor(player, context);
+    if (updatedState) {
+      player.call('ragerp:refuel:state', [JSON.stringify(updatedState)]);
+    }
+    return;
+  }
+
+  let result;
+  try {
+    result = gasStationManager.sellFuel(
+      station.id,
+      ensureStaticId(account),
+      character,
+      data.paymentMethod,
+      liters,
+      currentFuelLiters,
+      (newFuelLiters) => {
+        const fuelPercent = VehicleFuel.percentForFuelLiters(record.model, newFuelLiters);
+        if (fuelPercent === null) return null;
+        const updatedFuel = VehicleFuel.setFuelForAccount(
+          account,
+          record.model,
+          fuelPercent,
+          record.vehicleId
+        );
+        if (updatedFuel !== null) record.fuel = updatedFuel;
+        return updatedFuel;
+      }
+    );
+  } catch (error) {
+    console.error('[RageRP refuel] Fuel purchase failed:', error);
+    player.call('ragerp:refuel:notice', ['Заправка отменена: не удалось сохранить операцию.']);
+    return;
+  }
+  if (result.error) {
+    player.call('ragerp:refuel:notice', [businessActionMessage(result.error)]);
+    const updatedState = refuelStateFor(player, context);
+    if (updatedState) {
+      player.call('ragerp:refuel:state', [JSON.stringify(updatedState)]);
+    }
+    return;
+  }
+
+  lastFuelAccountsSaveAt = now;
+  vehicleAccountsDirty = false;
   vehicleFuelDisplayStates.delete(player.id);
   sendVehicleFuel(player, vehicle, record);
-  message(player, `Заправлено ${quote.amount.toLocaleString('ru-RU')}%. Списано ${formatMoney(quote.cost)}.`);
   updateHud(player);
+  refreshOpenGasStationPanels(station.id);
+  const updatedState = refuelStateFor(player, context);
+  if (updatedState) {
+    player.call('ragerp:refuel:state', [JSON.stringify(updatedState)]);
+  }
+  player.call('ragerp:refuel:notice', [
+    `Заправлено ${result.liters} л. Списано ${formatMoney(result.total)}.`
+  ]);
+});
+
+mp.events.add('ragerp:refuel:close', (player) => {
+  openRefuelMenus.delete(player.id);
+  refuelPurchaseCooldowns.delete(player.id);
 });
 
 mp.events.add('ragerp:vehicle:stats:request', (player, vehicleIdValue) => {
@@ -6854,6 +7571,22 @@ mp.events.add('playerQuit', (player) => {
   courierActionCooldowns.delete(player.id);
   courierApplications.delete(player.id);
   courierOfficeVisits.delete(player.id);
+  truckerApplications.delete(player.id);
+  truckerDepotVisits.delete(player.id);
+  fuelTruckerCooldowns.delete(player.id);
+  const activeFuelTruckerRoute = fuelTruckerRoutes.get(player.id);
+  if (activeFuelTruckerRoute) {
+    try {
+      gasStationManager.releaseOrder(
+        activeFuelTruckerRoute.orderId,
+        activeFuelTruckerRoute.driverStaticId
+      );
+    } catch (error) {
+      console.error('[RageRP trucker] Could not release the disconnected driver order:', error);
+    }
+    destroyFuelTruckerVehicle(activeFuelTruckerRoute);
+    fuelTruckerRoutes.delete(player.id);
+  }
   const adminTestVehicle = adminTestVehicles.get(player.id);
   if (adminTestVehicle && mp.vehicles.exists(adminTestVehicle)) {
     adminTestVehicle.destroy();
@@ -6882,6 +7615,12 @@ mp.events.add('playerQuit', (player) => {
       ensureStaticId(account), `Игрок отключился: ${player.name || 'Без имени'}.`);
   }
   openDealerships.delete(player.id);
+  openBusinesses.delete(player.id);
+  openBusinessIds.delete(player.id);
+  openBusinessTypes.delete(player.id);
+  businessActionCooldowns.delete(player.id);
+  openRefuelMenus.delete(player.id);
+  refuelPurchaseCooldowns.delete(player.id);
   if (playtimeUpdated || policeStateChanged) {
     try {
       saveAccounts();

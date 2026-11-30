@@ -1429,7 +1429,16 @@
           <div class="card-subtitle">Выбери временный рабочий комплект. После оформления первый маршрут начнётся автоматически.</div>
           <label class="field-label" for="courier-uniform">Рабочий комплект</label>
           <select class="select" id="courier-uniform">${options}</select>
-          <button class="button primary" data-action="job-hire" type="button">Подтвердить трудоустройство</button>
+          <button class="button primary" data-action="job-hire" data-job-id="courier" type="button">Подтвердить трудоустройство</button>
+        </article>`;
+    }
+
+    if (offer && offer.jobId === 'fuel-trucker') {
+      return `<p class="section-title">Трудоустройство</p>
+        <article class="card">
+          <div class="card-title">Дальнобойщик · топливная сеть</div>
+          <div class="card-subtitle">Работа оформляется на базе. Для рейсов выдаётся служебный бензовоз; за доставку — ${formatMoney(jobs.rewardPerDelivery || 10000)}.</div>
+          <button class="button primary" data-action="job-hire" data-job-id="fuel-trucker" type="button">Подтвердить трудоустройство</button>
         </article>`;
     }
 
@@ -1447,6 +1456,33 @@
         </article>`;
     }
 
+    if (jobs.jobId === 'fuel-trucker') {
+      const trucker = jobs.fuelTrucker || {};
+      const activeOrder = trucker.activeOrder;
+      const orders = Array.isArray(trucker.orders) ? trucker.orders : [];
+      const orderCards = orders.map(function (order) {
+        return `<article class="card">
+          <div class="card-title">${escapeHtml(order.stationName || 'АЗС')}</div>
+          <div class="card-subtitle">${Number(order.liters) || 1000} л топлива · выплата ${formatMoney(order.reward || 10000)}</div>
+          <button class="button primary" data-action="job-accept-fuel-order" data-order-id="${escapeHtml(order.orderId)}" type="button"${trucker.atDepot ? '' : ' disabled'}>Принять рейс на базе</button>
+        </article>`;
+      }).join('');
+      const routeCopy = activeOrder
+        ? `Бензовоз загружен: ${Number(activeOrder.liters) || 1000} л для «${escapeHtml(activeOrder.stationName || 'АЗС')}». Отметь доставку у станции, находясь рядом с бензовозом.`
+        : trucker.atDepot
+          ? 'Выбери открытый заказ, чтобы получить бензовоз и маршрут.'
+          : 'Открытые заказы можно принять только на базе дальнобойщиков.';
+      return `<p class="section-title">Дальнобойщик</p>
+        <article class="card">
+          <div class="card-title">${activeOrder ? 'Рейс в работе' : 'Рабочая смена'}</div>
+          <div class="card-subtitle">${routeCopy}</div>
+          <div class="card-subtitle">${trucker.atDepot ? 'Ты на базе.' : 'Уволиться можно только на базе.'}</div>
+          <button class="button" data-action="job-resign" type="button"${trucker.atDepot && !activeOrder ? '' : ' disabled'}>Уволиться</button>
+        </article>
+        ${activeOrder ? '' : `<p class="section-title">Заказы АЗС</p>
+          <div class="jobs-list">${orderCards || '<div class="empty-state">Открытых заказов пока нет.</div>'}</div>`}`;
+    }
+
     if (application && application.jobId === 'courier') {
       return `<p class="section-title">Заявка на работу</p>
         <article class="card">
@@ -1456,19 +1492,30 @@
         </article>`;
     }
 
+    if (application && application.jobId === 'fuel-trucker') {
+      return `<p class="section-title">Заявка на работу</p>
+        <article class="card">
+          <div class="card-title">Дальнобойщик · топливная сеть</div>
+          <div class="card-subtitle">Отклик принят. Доберись до базы по GPS, чтобы оформить трудоустройство.</div>
+          <button class="button" data-action="job-cancel-application" type="button">Отозвать отклик</button>
+        </article>`;
+    }
+
     const vacancies = Array.isArray(jobs.vacancies) ? jobs.vacancies : [];
     const cards = vacancies.map(function (vacancy) {
-      const interval = Math.max(1, Math.trunc(Number(vacancy.minimumIntervalMinutes) || 1));
+      const rewardText = vacancy.jobId === 'fuel-trucker'
+        ? `${formatMoney(vacancy.rewardPerDelivery || 10000)} за рейс`
+        : `${formatMoney(vacancy.rewardPerDelivery || 0)} за доставку · интервал от ${Math.max(1, Math.trunc(Number(vacancy.minimumIntervalMinutes) || 1))} мин.`;
       return `<article class="card">
         <div class="card-title">${escapeHtml(vacancy.title || 'Вакансия')}</div>
         <div class="card-subtitle">${escapeHtml(vacancy.description || '')}</div>
-        <div class="card-subtitle">${formatMoney(vacancy.rewardPerDelivery || 0)} за доставку · интервал от ${interval} мин.</div>
+        <div class="card-subtitle">${rewardText}</div>
         <button class="button primary" data-action="job-apply" data-job-id="${escapeHtml(vacancy.jobId)}" type="button">Устроиться</button>
       </article>`;
     }).join('');
     return `<p class="section-title">Вакансии</p>
       <div class="jobs-list">${cards || '<div class="empty-state">Открытых вакансий пока нет.</div>'}</div>
-      ${cards ? '<div class="notice">После отклика GPS приведёт к работодателю. Там можно выбрать форму и подтвердить трудоустройство.</div>' : ''}`;
+      ${cards ? '<div class="notice">После отклика GPS приведёт к работодателю. Трудоустройство подтверждается на месте.</div>' : ''}`;
   }
 
   function settingsHtml() {
@@ -1678,12 +1725,22 @@
     }
 
     if (action === 'job-hire') {
-      const uniform = document.getElementById('courier-uniform');
-      if (!uniform || !uniform.value) {
-        showToast('Выбери рабочий комплект.');
-        return;
+      const jobId = button.dataset.jobId;
+      if (jobId === 'courier') {
+        const uniform = document.getElementById('courier-uniform');
+        if (!uniform || !uniform.value) {
+          showToast('Выбери рабочий комплект.');
+          return;
+        }
+        sendAction('job-hire', { jobId, uniformId: uniform.value });
+      } else {
+        sendAction('job-hire', { jobId });
       }
-      sendAction('job-hire', { uniformId: uniform.value });
+      return;
+    }
+
+    if (action === 'job-accept-fuel-order') {
+      sendAction('job-accept-fuel-order', { orderId: button.dataset.orderId });
       return;
     }
 

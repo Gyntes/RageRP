@@ -191,6 +191,12 @@ class BusinessManager {
     return this.state.businesses.map((business) => clone(business));
   }
 
+  ownsBusiness(staticId) {
+    return this.state.businesses.some((business) =>
+      business.ownerStaticId === staticId
+    );
+  }
+
   nearestBusiness(position, maxDistance) {
     const radius = Number(maxDistance);
     if (!isValidPosition(position) || !Number.isFinite(radius) || radius <= 0) return null;
@@ -266,13 +272,18 @@ class BusinessManager {
     }));
   }
 
-  stateFor(businessId, staticId, character) {
+  stateFor(businessId, staticId, character, additionalOwnedCount) {
     const business = this.businessById(businessId);
     if (!business) return null;
     const isOwner = business.ownerStaticId === staticId;
-    const ownedCount = this.state.businesses.filter((entry) =>
+    const regularOwnedCount = this.state.businesses.filter((entry) =>
       entry.ownerStaticId === staticId
     ).length;
+    const externalOwnedCount = Number.isSafeInteger(additionalOwnedCount) &&
+      additionalOwnedCount > 0
+      ? additionalOwnedCount
+      : 0;
+    const ownedCount = regularOwnedCount + externalOwnedCount;
     const transactions = this.state.transactions
       .filter((entry) => entry.businessId === businessId)
       .slice(-30)

@@ -88,18 +88,13 @@ test('refill station validation uses bounded GTA gas-station locations', () => {
   assert.equal(fuel.isNearGasStation({ x: 0, y: 0 }), false);
 });
 
-test('refill quote charges only for missing fuel and rejects invalid balances', () => {
-  assert.deepEqual(fuel.refillQuote(60, 1000), {
-    amount: 40,
-    cost: 1000,
-    affordable: true
-  });
-  assert.equal(fuel.refillQuote(60, 999).affordable, false);
-  assert.deepEqual(fuel.refillQuote(100, 0), {
-    amount: 0,
-    cost: 0,
-    affordable: true
-  });
-  assert.equal(fuel.refillQuote(30, NaN), null);
-  assert.equal(fuel.refillQuote(30, 1000.5), null);
+test('model-specific tank capacities convert fuel percentage to payable whole liters', () => {
+  assert.equal(fuel.tankCapacityForModel('blista'), 45);
+  assert.equal(fuel.tankCapacityForModel('bmwm5g90'), 60);
+  assert.equal(fuel.fuelLitersForPercent('bmwm5g90', 50), 30);
+  assert.equal(fuel.percentForFuelLiters('bmwm5g90', 31), 51.6667);
+  assert.equal(fuel.maxRefillLiters('bmwm5g90', 50, 20), 20);
+  assert.equal(fuel.maxRefillLiters('bmwm5g90', 50, 1000), 30);
+  assert.equal(fuel.maxRefillLiters('bmwm5g90', 100, 1000), 0);
+  assert.equal(fuel.maxRefillLiters('adder', 50, 20), 0);
 });

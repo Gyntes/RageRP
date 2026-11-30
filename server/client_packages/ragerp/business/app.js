@@ -3,6 +3,8 @@
   const subtitleElement = document.getElementById('business-subtitle');
   const summaryElement = document.getElementById('business-summary');
   const financeElement = document.getElementById('business-finance');
+  const fuelStationElement = document.getElementById('business-fuel-station');
+  const productsSectionElement = document.getElementById('business-products-section');
   const productsElement = document.getElementById('business-products');
   const statisticsElement = document.getElementById('business-statistics');
   const noticeElement = document.getElementById('business-notice');
@@ -67,19 +69,27 @@
     return button;
   }
 
+  function isFuelStation() {
+    return state && state.business.type === 'gas-station';
+  }
+
   function makeSummary() {
     summaryElement.replaceChildren();
     const copy = document.createElement('div');
     const heading = document.createElement('h2');
     heading.className = 'summary-title';
-    heading.textContent = state.business.owned ? 'Ваш бизнес' : 'Торговая точка';
+    heading.textContent = isFuelStation()
+      ? state.business.owned ? 'Ваша АЗС' : 'АЗС'
+      : state.business.owned ? 'Ваш бизнес' : 'Торговая точка';
     const detail = document.createElement('p');
     detail.className = 'summary-copy';
     detail.textContent = state.business.owned
       ? `Владелец: ${state.business.ownerName || 'вы'}`
       : state.business.ownerName
         ? `Владелец: ${state.business.ownerName}`
-        : 'Бизнес выставлен на продажу.';
+        : isFuelStation()
+          ? 'АЗС выставлена на продажу.'
+          : 'Бизнес выставлен на продажу.';
     copy.append(heading, detail);
 
     const price = document.createElement('strong');
@@ -93,7 +103,7 @@
     price.textContent = formatMoney(state.business.purchasePrice);
     if (state.business.canPurchase) {
       const payment = makePaymentSelect();
-      const button = makeButton('Купить бизнес', function () {
+      const button = makeButton(isFuelStation() ? 'Купить АЗС' : 'Купить бизнес', function () {
         send('purchase', { paymentMethod: payment.select.value });
       }, true);
       const actions = document.createElement('div');
@@ -283,6 +293,81 @@
     statisticsElement.appendChild(recent);
   }
 
+  function makeFuelStation() {
+    fuelStationElement.replaceChildren();
+    fuelStationElement.hidden = !isFuelStation();
+    productsSectionElement.hidden = isFuelStation();
+    if (!isFuelStation()) return;
+
+    const fuel = state.business.fuel;
+    const heading = document.createElement('div');
+    heading.className = 'section-heading';
+    const titleBlock = document.createElement('div');
+    const eyebrow = document.createElement('p');
+    eyebrow.className = 'eyebrow';
+    eyebrow.textContent = 'ЗАПАС ТОПЛИВА';
+    const title = document.createElement('h2');
+    title.textContent = `${Number(fuel.stockLiters).toLocaleString('ru-RU')} / ${Number(fuel.capacityLiters).toLocaleString('ru-RU')} л`;
+    titleBlock.append(eyebrow, title);
+    heading.append(titleBlock);
+
+    const description = document.createElement('p');
+    description.className = 'summary-copy';
+    description.textContent = state.business.owned
+      ? `Ручной заказ: ${fuel.orderLiters.toLocaleString('ru-RU')} л. ${formatMoney(fuel.wholesaleCost)} — топливо, ${formatMoney(fuel.truckerReward)} — оплата дальнобойщику.`
+      : 'Пополнение станции выполняется владельцем через заказы бензовоза.';
+    fuelStationElement.append(heading, description);
+    if (!state.business.owned) return;
+
+    const actions = document.createElement('div');
+    actions.className = 'product-controls';
+    const pendingLiters = fuel.pendingOrders.reduce(function (total, order) {
+      return total + (order.status === 'open' || order.status === 'assigned'
+        ? Number(order.liters) || 0
+        : 0);
+    }, 0);
+    const canOrder = fuel.stockLiters + pendingLiters + fuel.orderLiters <= fuel.capacityLiters;
+    const orderButton = makeButton(
+      `Заказать бензовоз · ${formatMoney(fuel.orderReserve)}`,
+      function () { send('order-fuel', {}); },
+      true
+    );
+    orderButton.disabled = !canOrder || state.business.balance < fuel.orderReserve;
+    actions.appendChild(orderButton);
+    if (!canOrder) {
+      const capacityNotice = document.createElement('span');
+      capacityNotice.className = 'product-meta';
+      capacityNotice.textContent = 'Нет места для новой поставки.';
+      actions.appendChild(capacityNotice);
+    }
+    fuelStationElement.appendChild(actions);
+
+    const orders = document.createElement('div');
+    orders.className = 'transaction-list';
+    fuel.pendingOrders.forEach(function (order) {
+      const row = document.createElement('div');
+      row.className = 'transaction';
+      const label = document.createElement('span');
+      label.textContent = order.status === 'assigned'
+        ? `Бензовоз в пути · ${Number(order.liters).toLocaleString('ru-RU')} л`
+        : `Ожидает водителя · ${Number(order.liters).toLocaleString('ru-RU')} л`;
+      row.appendChild(label);
+      if (order.status === 'open') {
+        row.appendChild(makeButton('Отменить · вернуть резерв', function () {
+          send('cancel-fuel-order', { orderId: order.orderId });
+        }));
+      }
+      orders.appendChild(row);
+    });
+    if (!fuel.pendingOrders.length) {
+      const empty = document.createElement('p');
+      empty.className = 'empty';
+      empty.textContent = 'Активных поставок нет.';
+      orders.appendChild(empty);
+    }
+    fuelStationElement.appendChild(orders);
+  }
+
   function setState(payload) {
     let value = payload;
     if (typeof value === 'string') {
@@ -302,11 +387,16 @@
     }
     state = value;
     nameElement.textContent = state.business.name;
-    subtitleElement.textContent = state.business.owned
-      ? 'Управление магазином и обслуживание покупателей'
-      : 'Покупка бизнеса и ассортимент магазина';
+    subtitleElement.textContent = isFuelStation()
+      ? state.business.owned
+        ? 'Управление запасом топлива и поставками'
+        : 'Покупка АЗС и управление запасом топлива'
+      : state.business.owned
+        ? 'Управление магазином и обслуживание покупателей'
+        : 'Покупка бизнеса и ассортимент магазина';
     makeSummary();
     makeFinance();
+    makeFuelStation();
     productsElement.replaceChildren();
     state.business.products.forEach(function (product) {
       productsElement.appendChild(makeProduct(product));

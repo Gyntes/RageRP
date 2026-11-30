@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Заправка | RMRP</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="screen" role="dialog" aria-modal="true" aria-labelledby="station-name">
+    <header class="header">
+      <div>
+        <p class="eyebrow">RMRP · ГОРОДСКАЯ СЕТЬ</p>
+        <h1 id="station-name">АЗС</h1>
+      </div>
+      <button id="close-refuel" class="close" type="button" aria-label="Закрыть">×</button>
+    </header>
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <div class="content">
+      <section class="tank-card">
+        <div class="tank-heading">
+          <div>
+            <p class="eyebrow">ТОПЛИВНЫЙ БАК</p>
+            <h2 id="vehicle-name">Автомобиль</h2>
+          </div>
+          <strong><span id="current-liters">0</span><small> / <span id="tank-capacity">0</span> л</small></strong>
+        </div>
+        <div class="tank-track"><span id="tank-level"></span></div>
+        <div class="tank-meta">
+          <span id="fuel-percent">0%</span>
+          <span>На станции: <strong id="station-stock">0 л</strong></span>
+        </div>
+      </section>
+
+      <section class="order-card">
+        <div class="section-title">
+          <div>
+            <p class="eyebrow">ВЫБЕРИ ОБЪЁМ</p>
+            <h2>Сколько заправить?</h2>
+          </div>
+          <span class="unit-price">300 ₽ / л</span>
+        </div>
+        <div class="quantity-control">
+          <button class="step-button" data-step="-10" type="button" aria-label="Уменьшить на 10 литров">−10</button>
+          <button class="step-button" data-step="-1" type="button" aria-label="Уменьшить на 1 литр">−</button>
+          <label class="quantity-input">
+            <input id="liters-input" type="number" min="0" step="1" value="0" inputmode="numeric">
+            <span>литров</span>
+          </label>
+          <button class="step-button" data-step="1" type="button" aria-label="Увеличить на 1 литр">+</button>
+          <button class="step-button" data-step="10" type="button" aria-label="Увеличить на 10 литров">+10</button>
+          <button id="full-tank" class="full-button" type="button">Полный бак</button>
+        </div>
+        <input id="liters-slider" class="slider" type="range" min="0" max="0" step="1" value="0" aria-label="Количество литров">
+        <div class="slider-labels"><span>0 л</span><span id="max-liters-label">0 л</span></div>
+      </section>
+
+      <section class="checkout">
+        <div class="payment">
+          <p class="eyebrow">СПОСОБ ОПЛАТЫ</p>
+          <div class="payment-options">
+            <button class="payment-option selected" data-payment="cash" type="button">
+              <span>Наличные</span><strong id="cash-balance">0 ₽</strong>
+            </button>
+            <button class="payment-option" data-payment="bank" type="button">
+              <span>Банковская карта</span><strong id="bank-balance">0 ₽</strong>
+            </button>
+          </div>
+        </div>
+        <div class="total">
+          <span>Итого к оплате</span>
+          <strong id="total-price">0 ₽</strong>
+        </div>
+      </section>
+    </div>
+    <footer class="footer">
+      <span>Топливо списывается только после подтверждения</span>
+      <button id="confirm-refuel" class="confirm" type="button">Заправить</button>
+    </footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

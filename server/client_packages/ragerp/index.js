@@ -41,6 +41,10 @@ let businessBrowserReady = false;
 let businessBootstrap = null;
 let businessLocations = [];
 let businessMarkers = [];
+let refuelBrowser = null;
+let refuelOpen = false;
+let refuelBrowserReady = false;
+let refuelBootstrap = null;
 let dealershipPosition = null;
 let dealershipInteractionRadius = 5;
 let garagePosition = null;
@@ -58,6 +62,13 @@ let courierOffice = null;
 let courierOfficeMarker = null;
 let courierOfficeBlip = null;
 let courierOfficeInRange = false;
+let truckerDepot = null;
+let truckerDepotMarker = null;
+let truckerDepotBlip = null;
+let truckerDepotInRange = false;
+let truckerRoute = null;
+let truckerRouteMarker = null;
+let truckerRouteBlip = null;
 let housingState = null;
 let housingMarker = null;
 let housingBlip = null;
@@ -1026,12 +1037,19 @@ function executeDealership(method, payload) {
 }
 
 function validBusinessState(state) {
+  const isFuelStation = state && state.business &&
+    state.business.type === 'gas-station';
   return state && typeof state === 'object' && !Array.isArray(state) &&
     state.business && typeof state.business === 'object' &&
     /^biz-[a-f0-9]{16}$/.test(String(state.business.id || '')) &&
     typeof state.business.name === 'string' &&
     Number.isSafeInteger(state.business.purchasePrice) &&
-    Array.isArray(state.business.products) && state.business.products.length === 3 &&
+    Array.isArray(state.business.products) &&
+    state.business.products.length === (isFuelStation ? 0 : 3) &&
+    (!isFuelStation || (state.business.fuel &&
+      Number.isSafeInteger(state.business.fuel.stockLiters) &&
+      Number.isSafeInteger(state.business.fuel.capacityLiters) &&
+      Array.isArray(state.business.fuel.pendingOrders))) &&
     state.player && typeof state.player === 'object';
 }
 
@@ -1058,7 +1076,7 @@ function openBusiness(payload) {
     executeBusiness('setState', state);
     return;
   }
-  if (radioOpen || registrationOpen || phoneOpen || inventoryOpen ||
+  if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || refuelOpen ||
       dealershipOpen || factionsOpen || garageOpen || settingsOpen ||
       hudNotificationOpen || playerInteractionOpen || currentPhoneCall) {
     mp.events.callRemote('ragerp:business:close');
@@ -1104,6 +1122,87 @@ function executeBusiness(method, payload) {
   if (!businessBrowser || !businessOpen || !businessBrowserReady) return;
   businessBrowser.execute(
     `window.ragerpBusiness && window.ragerpBusiness.${method}(${JSON.stringify(payload)})`
+  );
+}
+
+function validRefuelState(state) {
+  return state && typeof state === 'object' && !Array.isArray(state) &&
+    /^biz-[a-f0-9]{16}$/.test(String(state.stationId || '')) &&
+    typeof state.stationName === 'string' &&
+    typeof state.vehicleName === 'string' &&
+    Number.isFinite(Number(state.currentFuelLiters)) &&
+    Number.isFinite(Number(state.tankCapacityLiters)) &&
+    Number.isSafeInteger(state.maxLiters) && state.maxLiters >= 0 &&
+    Number.isSafeInteger(state.stationStockLiters) && state.stationStockLiters >= 0 &&
+    Number.isSafeInteger(state.pricePerLiter) && state.pricePerLiter > 0 &&
+    state.player && typeof state.player === 'object';
+}
+
+function openRefuel(payload) {
+  let state = payload;
+  if (typeof payload === 'string') {
+    if (payload.length > 20000) {
+      console.error('[RageRP refuel] Refuel state is too large.');
+      return;
+    }
+    try {
+      state = JSON.parse(payload);
+    } catch (error) {
+      console.error('[RageRP refuel] Could not parse refuel state:', error);
+      return;
+    }
+  }
+  if (!validRefuelState(state)) {
+    console.error('[RageRP refuel] Received invalid refuel state.');
+    return;
+  }
+  if (radioOpen || registrationOpen || phoneOpen || inventoryOpen ||
+      dealershipOpen || factionsOpen || garageOpen || settingsOpen ||
+      hudNotificationOpen || playerInteractionOpen || currentPhoneCall ||
+      businessOpen) {
+    mp.events.callRemote('ragerp:refuel:close');
+    return;
+  }
+
+  refuelBootstrap = state;
+  refuelBrowserReady = false;
+  refuelBrowser = mp.browsers.new('package://ragerp/refuel/index.html');
+  refuelOpen = true;
+  setHudVisible(false);
+  mp.gui.cursor.show(true, true);
+  mp.gui.chat.show(false);
+  updateVoiceChatMute();
+  mp.game.ui.displayHud(false);
+  mp.game.ui.displayRadar(false);
+  if (mp.players.local) mp.players.local.freezePosition(true);
+}
+
+function closeRefuel(notifyServer) {
+  if (refuelBrowser) {
+    refuelBrowser.destroy();
+    refuelBrowser = null;
+  }
+  if (mp.players.local) mp.players.local.freezePosition(false);
+  refuelOpen = false;
+  refuelBrowserReady = false;
+  refuelBootstrap = null;
+  mp.gui.cursor.show(false, false);
+  mp.gui.chat.show(clientSettings.media.showChat);
+  updateVoiceChatMute();
+  mp.game.ui.displayHud(true);
+  mp.game.ui.displayRadar(clientSettings.general.showRadar);
+  if (hudBrowser) setHudVisible(true);
+  if (hudNotificationOpen && hudNotificationPayload) {
+    mp.gui.cursor.show(true, true);
+    executeHud('showNotification', hudNotificationPayload);
+  }
+  if (notifyServer !== false) mp.events.callRemote('ragerp:refuel:close');
+}
+
+function executeRefuel(method, payload) {
+  if (!refuelBrowser || !refuelOpen || !refuelBrowserReady) return;
+  refuelBrowser.execute(
+    `window.ragerpRefuel && window.ragerpRefuel.${method}(${JSON.stringify(payload)})`
   );
 }
 
@@ -1232,7 +1331,7 @@ function canOpenRadioWheel() {
   return Boolean(mp.players.local && mp.players.local.vehicle) &&
     !radioOpen && !registrationOpen && !phoneOpen && !inventoryOpen &&
     !dealershipOpen && !factionsOpen && !businessOpen && !settingsOpen && !hudNotificationOpen &&
-    !playerInteractionOpen && !currentPhoneCall;
+    !refuelOpen && !playerInteractionOpen && !currentPhoneCall;
 }
 
 function openRadioWheel() {
@@ -1367,7 +1466,7 @@ function setBusinessLocations(payload) {
     return;
   }
 
-  if (!Array.isArray(locations) || locations.length > 100 ||
+  if (!Array.isArray(locations) || locations.length > 150 ||
       !locations.every((location) => location &&
         /^biz-[a-f0-9]{16}$/.test(String(location.id || '')) &&
         typeof location.name === 'string' && location.name.length <= 48 &&
@@ -1589,6 +1688,151 @@ function checkCourierOfficeEntry() {
     courierOfficeInRange = false;
     mp.events.callRemote('ragerp:jobs:office:leave');
   }
+}
+
+function clearTruckerDepot() {
+  if (truckerDepotMarker) truckerDepotMarker.destroy();
+  if (truckerDepotBlip) truckerDepotBlip.destroy();
+  truckerDepot = null;
+  truckerDepotMarker = null;
+  truckerDepotBlip = null;
+  truckerDepotInRange = false;
+}
+
+function setTruckerDepot(payload) {
+  if (typeof payload !== 'string' || payload.length > 500) {
+    console.error('[RageRP trucker] Invalid depot location payload.');
+    return;
+  }
+  let state;
+  try {
+    state = JSON.parse(payload);
+  } catch (error) {
+    console.error('[RageRP trucker] Could not parse depot location:', error);
+    return;
+  }
+  const position = state && state.position;
+  const radius = Number(state && state.radius);
+  if (!position ||
+      ![position.x, position.y, position.z].every((value) =>
+        Number.isFinite(Number(value))
+      ) ||
+      !Number.isFinite(radius) || radius < 2 || radius > 30) {
+    console.error('[RageRP trucker] Received invalid depot location.');
+    return;
+  }
+  clearTruckerDepot();
+  truckerDepot = {
+    position: {
+      x: Number(position.x),
+      y: Number(position.y),
+      z: Number(position.z)
+    },
+    radius
+  };
+  const worldPosition = new mp.Vector3(
+    truckerDepot.position.x,
+    truckerDepot.position.y,
+    truckerDepot.position.z
+  );
+  truckerDepotMarker = mp.markers.new(1, worldPosition, 1.25, {
+    bobUpAndDown: false,
+    color: [201, 243, 107, 175],
+    dimension: 0,
+    visible: true
+  });
+  truckerDepotBlip = mp.blips.new(477, worldPosition, {
+    color: 2,
+    dimension: 0,
+    name: 'База дальнобойщиков',
+    scale: 0.75,
+    shortRange: true
+  });
+}
+
+function checkTruckerDepotEntry() {
+  if (!truckerDepot || !mp.players.local) return;
+  const player = mp.players.local;
+  const isNearby = player.dimension === 0 &&
+    distanceSquaredBetween(player.position, truckerDepot.position) <=
+      truckerDepot.radius * truckerDepot.radius;
+  if (isNearby && !truckerDepotInRange) {
+    truckerDepotInRange = true;
+    mp.events.callRemote('ragerp:jobs:trucker:depot:request');
+  } else if (!isNearby && truckerDepotInRange) {
+    truckerDepotInRange = false;
+    mp.events.callRemote('ragerp:jobs:trucker:depot:leave');
+  }
+}
+
+function clearTruckerRoute() {
+  if (truckerRouteMarker) truckerRouteMarker.destroy();
+  if (truckerRouteBlip) truckerRouteBlip.destroy();
+  truckerRoute = null;
+  truckerRouteMarker = null;
+  truckerRouteBlip = null;
+}
+
+function setTruckerRoute(payload) {
+  let state = payload;
+  if (typeof payload === 'string') {
+    if (payload.length > 1000) {
+      console.error('[RageRP trucker] Delivery route payload is too large.');
+      return;
+    }
+    try {
+      state = JSON.parse(payload);
+    } catch (error) {
+      console.error('[RageRP trucker] Could not parse delivery route:', error);
+      return;
+    }
+  }
+  clearTruckerRoute();
+  if (state === null || state === undefined) return;
+  if (!state || typeof state !== 'object' ||
+      typeof state.orderId !== 'string' ||
+      !state.position ||
+      ![state.position.x, state.position.y, state.position.z].every((value) =>
+        Number.isFinite(Number(value))
+      ) ||
+      typeof state.stationName !== 'string') {
+    console.error('[RageRP trucker] Received invalid delivery route.');
+    return;
+  }
+  truckerRoute = {
+    orderId: state.orderId,
+    stationName: state.stationName,
+    position: {
+      x: Number(state.position.x),
+      y: Number(state.position.y),
+      z: Number(state.position.z)
+    }
+  };
+  const worldPosition = new mp.Vector3(
+    truckerRoute.position.x,
+    truckerRoute.position.y,
+    truckerRoute.position.z
+  );
+  truckerRouteMarker = mp.markers.new(1, worldPosition, 1.35, {
+    bobUpAndDown: true,
+    color: [201, 243, 107, 190],
+    dimension: 0,
+    visible: true
+  });
+  truckerRouteBlip = mp.blips.new(361, worldPosition, {
+    color: 2,
+    dimension: 0,
+    name: `Доставка топлива · ${truckerRoute.stationName}`.slice(0, 64),
+    scale: 0.85,
+    shortRange: false
+  });
+  mp.game.ui.setNewWaypoint(truckerRoute.position.x, truckerRoute.position.y);
+}
+
+function truckerDeliveryIsNearby(maxDistance) {
+  if (!truckerRoute || !mp.players.local || mp.players.local.dimension !== 0) return false;
+  return distanceSquaredBetween(mp.players.local.position, truckerRoute.position) <=
+    maxDistance * maxDistance;
 }
 
 function clearCourierRoute() {
@@ -1865,7 +2109,7 @@ function nearestMchsIncident(maxDistance) {
 function requestDealershipOpen() {
   if (dealershipOpen || phoneOpen || inventoryOpen || factionsOpen || registrationOpen ||
       settingsOpen || hudNotificationOpen || playerInteractionOpen ||
-      garageOpen || businessOpen || currentPhoneCall || radioOpen) return;
+      garageOpen || businessOpen || refuelOpen || currentPhoneCall || radioOpen) return;
   if (mp.players.local && mp.players.local.vehicle) {
     if (dashboardVehicleIsTracked(mp.players.local.vehicle)) {
       mp.events.callRemote('ragerp:vehicle:service');
@@ -1953,7 +2197,16 @@ function requestPlayerInteraction() {
   if (radioOpen || registrationOpen || phoneOpen || inventoryOpen || dealershipOpen ||
       factionsOpen ||
       settingsOpen || hudNotificationOpen || playerInteractionOpen || garageOpen ||
-      businessOpen || currentPhoneCall) return;
+      businessOpen || refuelOpen || currentPhoneCall) return;
+
+  if (truckerDeliveryIsNearby(8)) {
+    if (mp.players.local.vehicle) {
+      mp.game.graphics.notify('Выйди из бензовоза, чтобы оформить доставку.');
+    } else {
+      mp.events.callRemote('ragerp:trucker:deliver');
+    }
+    return;
+  }
 
   if (courierStopIsNearby(courierInteractionRadius)) {
     if (mp.players.local.vehicle) {
@@ -1968,6 +2221,11 @@ function requestPlayerInteraction() {
     mp.events.callRemote(mp.players.local.vehicle
       ? 'ragerp:garage:store'
       : 'ragerp:garage:request-open');
+    return;
+  }
+
+  if (mp.players.local && mp.players.local.vehicle) {
+    requestDealershipOpen();
     return;
   }
 
@@ -2699,6 +2957,7 @@ mp.keys.bind(0x1B, false, () => {
   if (playerInteractionOpen) closePlayerInteraction();
   if (garageOpen) closeGarage(true);
   if (businessOpen) closeBusiness(true);
+  if (refuelOpen) closeRefuel(true);
 });
 mp.keys.bind(0xDB, false, () => requestDashboardSignal('left'));
 mp.keys.bind(0xDD, false, () => requestDashboardSignal('right'));
@@ -2771,6 +3030,9 @@ mp.events.add('browserDomReady', (browser) => {
   } else if (browser === businessBrowser) {
     businessBrowserReady = true;
     executeBusiness('setState', businessBootstrap);
+  } else if (browser === refuelBrowser) {
+    refuelBrowserReady = true;
+    executeRefuel('setState', refuelBootstrap);
   } else if (browser === dealershipBrowser) {
     executeDealership('setCatalog', dealershipBootstrap);
   } else if (browser === settingsBrowser) {
@@ -3216,6 +3478,8 @@ mp.events.add('ragerp:garage:location', setGarageLocation);
 mp.events.add('ragerp:mchs:incidents', setMchsIncidentState);
 mp.events.add('ragerp:courier:state', setCourierRoute);
 mp.events.add('ragerp:jobs:office:location', setCourierOffice);
+mp.events.add('ragerp:jobs:trucker:depot:location', setTruckerDepot);
+mp.events.add('ragerp:trucker:route', setTruckerRoute);
 mp.events.add('ragerp:home:state', setHousingState);
 mp.events.add('ragerp:business:locations', setBusinessLocations);
 
@@ -3254,9 +3518,48 @@ mp.events.add('ragerp:business:close-request', () => {
 
 mp.events.add('ragerp:business:action', (action, payload) => {
   if (!businessOpen || typeof action !== 'string' ||
-      !['purchase', 'set-price', 'order-stock', 'deposit', 'withdraw', 'buy-product'].includes(action) ||
+      !['purchase', 'set-price', 'order-stock', 'deposit', 'withdraw', 'buy-product',
+        'order-fuel', 'cancel-fuel-order'].includes(action) ||
       typeof payload !== 'string' || payload.length > 512) return;
   mp.events.callRemote('ragerp:business:action', action, payload);
+});
+
+mp.events.add('ragerp:refuel:open', (payload) => {
+  openRefuel(payload);
+});
+
+mp.events.add('ragerp:refuel:state', (payload) => {
+  if (!refuelOpen || typeof payload !== 'string' || payload.length > 20000) return;
+  let state;
+  try {
+    state = JSON.parse(payload);
+  } catch (error) {
+    console.error('[RageRP refuel] Could not parse refuel state update:', error);
+    return;
+  }
+  if (!validRefuelState(state)) {
+    console.error('[RageRP refuel] Received invalid refuel state update.');
+    return;
+  }
+  refuelBootstrap = state;
+  executeRefuel('setState', state);
+});
+
+mp.events.add('ragerp:refuel:notice', (text) => {
+  if (typeof text === 'string' && text.length <= 200) executeRefuel('setNotice', text);
+});
+
+mp.events.add('ragerp:refuel:close', () => {
+  if (refuelOpen) closeRefuel(false);
+});
+
+mp.events.add('ragerp:refuel:close-request', () => {
+  if (refuelOpen) closeRefuel(true);
+});
+
+mp.events.add('ragerp:refuel:purchase', (payload) => {
+  if (!refuelOpen || typeof payload !== 'string' || payload.length > 256) return;
+  mp.events.callRemote('ragerp:refuel:purchase', payload);
 });
 
 mp.events.add('ragerp:garage:open', (payload) => {
@@ -3366,6 +3669,7 @@ mp.events.add('ragerp:police:restrained', (restrained) => {
 
 mp.events.add('render', () => {
   checkCourierOfficeEntry();
+  checkTruckerDepotEntry();
   updateAdminFly();
   syncRadioVehicleState();
   syncVehicleDashboard();
@@ -3378,7 +3682,7 @@ mp.events.add('render', () => {
     }
   }
 
-  if (phoneOpen || inventoryOpen || dealershipOpen || businessOpen || garageOpen || settingsOpen ||
+  if (phoneOpen || inventoryOpen || dealershipOpen || businessOpen || refuelOpen || garageOpen || settingsOpen ||
       adminOpen || factionsOpen || hudNotificationOpen || playerInteractionOpen) {
     mp.game.controls.disableAllControlActions(0);
   }

@@ -1,16 +1,16 @@
 const DEFAULT_FUEL_PERCENT = 100;
 const MAX_FUEL_PERCENT = 100;
 const FUEL_CONSUMPTION_PERCENT_PER_MINUTE = 0.45;
-const REFUEL_PRICE_PER_PERCENT = 25;
 const GAS_STATION_RADIUS_METERS = 14;
-const SUPPORTED_VEHICLE_MODELS = new Set([
-  'blista',
-  'bmwm5g90',
-  'ragerp_vaz2106',
-  'ragerp_vaz2114',
-  '2103',
-  'vaz2114'
-]);
+const TANK_CAPACITY_LITERS = Object.freeze({
+  blista: 45,
+  bmwm5g90: 60,
+  ragerp_vaz2106: 39,
+  ragerp_vaz2114: 43,
+  '2103': 39,
+  vaz2114: 43
+});
+const SUPPORTED_VEHICLE_MODELS = new Set(Object.keys(TANK_CAPACITY_LITERS));
 
 const GAS_STATIONS = Object.freeze([
   { x: 49.42, y: 2778.79, z: 58.04 },
@@ -41,6 +41,31 @@ const GAS_STATIONS = Object.freeze([
 
 function isSupportedModel(model) {
   return SUPPORTED_VEHICLE_MODELS.has(String(model || '').toLowerCase());
+}
+
+function tankCapacityForModel(model) {
+  return TANK_CAPACITY_LITERS[String(model || '').toLowerCase()] || null;
+}
+
+function fuelLitersForPercent(model, value) {
+  const capacity = tankCapacityForModel(model);
+  if (!capacity) return null;
+  return Math.round(capacity * normalizeFuel(value) / 100 * 100) / 100;
+}
+
+function percentForFuelLiters(model, liters) {
+  const capacity = tankCapacityForModel(model);
+  const amount = Number(liters);
+  if (!capacity || !Number.isFinite(amount) || amount < 0 || amount > capacity) return null;
+  return normalizeFuel(amount / capacity * 100);
+}
+
+function maxRefillLiters(model, fuelPercent, stationStockLiters) {
+  const capacity = tankCapacityForModel(model);
+  const stock = Number(stationStockLiters);
+  if (!capacity || !Number.isSafeInteger(stock) || stock < 0) return 0;
+  const current = fuelLitersForPercent(model, fuelPercent);
+  return Math.max(0, Math.floor(Math.min(stock, capacity - current) + 0.000001));
 }
 
 function isAccountOwner(accountKey, vehicleOwnerAccountKey) {
@@ -110,28 +135,21 @@ function isNearGasStation(position, radius) {
   return GAS_STATIONS.some((station) => distanceSquared(position, station) <= radiusSquared);
 }
 
-function refillQuote(value, cash) {
-  const fuel = normalizeFuel(value);
-  const availableCash = Number(cash);
-  if (!Number.isSafeInteger(availableCash) || availableCash < 0) return null;
-  const amount = Math.round((MAX_FUEL_PERCENT - fuel) * 100) / 100;
-  const cost = Math.ceil(amount * REFUEL_PRICE_PER_PERCENT);
-  return { amount, cost, affordable: availableCash >= cost };
-}
-
 module.exports = {
   DEFAULT_FUEL_PERCENT,
   MAX_FUEL_PERCENT,
   FUEL_CONSUMPTION_PERCENT_PER_MINUTE,
-  REFUEL_PRICE_PER_PERCENT,
   GAS_STATION_RADIUS_METERS,
   GAS_STATIONS,
   isSupportedModel,
+  tankCapacityForModel,
+  fuelLitersForPercent,
+  percentForFuelLiters,
+  maxRefillLiters,
   isAccountOwner,
   normalizeFuel,
   fuelForAccount,
   setFuelForAccount,
   consumeFuel,
-  isNearGasStation,
-  refillQuote
+  isNearGasStation
 };
