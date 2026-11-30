@@ -16,8 +16,10 @@ const VehicleTheftConfig = require('./vehicle-theft.config');
 const PersonalVehicles = require('./personal-vehicles');
 const AdminTestVehicles = require('./admin-test-vehicles');
 const Factions = require('./factions');
+const AgencyOperations = require('./agency-operations');
 const Mchs = require('./mchs');
 const Police = require('./police');
+const LawEnforcement = require('./law-enforcement');
 const Businesses = require('./businesses');
 const GasStations = require('./gas_stations');
 const Housing = require('./housing');
@@ -55,10 +57,17 @@ const businessActionCooldowns = new Map();
 const inventoryActionCooldowns = new Map();
 const phoneMessageCooldowns = new Map();
 const factionActionCooldowns = new Map();
+const agencyActionCooldowns = new Map();
+const agencyDutySessions = new Map();
+const agencyPracticeRangeTargets = new Map();
+const agencyPracticeRangeObjects = new Map();
+const agencyPracticeRangeTargetPositions = new Map();
+const jointDetentionRequests = new Map();
 const phoneAdCooldowns = new Map();
 const taxiRequestCooldowns = new Map();
 const vehicleCallCooldowns = new Map();
 const mchsCallCooldowns = new Map();
+const lawCallCooldowns = new Map();
 const mchsInspectionCooldowns = new Map();
 const mchsOperations = new Map();
 const medicalTreatmentCooldowns = new Map();
@@ -176,10 +185,16 @@ const factionManager = new Factions.FactionManager({
   accounts,
   saveAccounts
 });
+const agencyOperationsManager = new AgencyOperations.AgencyOperationsManager({
+  filePath: path.join(dataDirectory, 'agency-operations.json')
+});
 const mchsManager = new Mchs.MchsManager({
   reportFilePath: path.join(dataDirectory, 'mchs-reports.json')
 });
 const policeManager = new Police.PoliceManager();
+const lawEnforcementManager = new LawEnforcement.LawEnforcementManager({
+  filePath: path.join(dataDirectory, 'law-enforcement.json')
+});
 const businessManager = new Businesses.BusinessManager({
   filePath: path.join(dataDirectory, 'businesses.json'),
   saveAccounts
@@ -1102,7 +1117,8 @@ function starterVehicleState(player) {
     locked: vehicle
       ? vehicleIsLocked(starterVehicleForEntity(vehicle))
       : starterVehicle.locked,
-    isOut: Boolean(vehicle)
+    isOut: Boolean(vehicle),
+    impounded: Boolean(starterVehicle.impound)
   };
   if (vehicle) {
     state.x = Number(vehicle.position.x);
@@ -1129,6 +1145,7 @@ function purchasedVehicleStatesFor(player) {
       region: vehicle.region,
       locked: entity ? vehicleIsLocked(vehicleInfo) : Boolean(vehicle.locked),
       isOut: Boolean(entity),
+      impounded: Boolean(vehicle.impound),
       keyHolders: vehicleKeysFor(player, vehicle)
     };
     if (entity) {
@@ -1149,7 +1166,8 @@ function garageStateFor(player) {
       vehicleId: starterVehicle.vehicleId,
       name: starterVehicleName,
       plate: `${starterVehicle.plate} ${starterVehicle.region}`,
-      isOut: starterVehicle.isOut
+      isOut: starterVehicle.isOut,
+      impounded: Boolean(starterVehicle.impounded)
     });
   }
   purchasedVehicles.forEach((vehicle) => {
@@ -1157,7 +1175,8 @@ function garageStateFor(player) {
       vehicleId: vehicle.vehicleId,
       name: vehicle.name,
       plate: `${vehicle.plate} ${vehicle.region}`,
-      isOut: vehicle.isOut
+      isOut: vehicle.isOut,
+      impounded: Boolean(vehicle.impounded)
     });
   });
   return { vehicles };
@@ -1173,6 +1192,10 @@ function retrieveGarageVehicle(player, vehicleId) {
     : purchasedVehicleById(account, vehicleId);
   if (!vehicle) {
     message(player, 'Этот автомобиль не найден среди твоих личных машин.');
+    return;
+  }
+  if (vehicle.impound) {
+    message(player, `Автомобиль помещён на спецстоянку ГИБДД: ${vehicle.impound.reason}. Обратись в ГИБДД для снятия ограничения.`);
     return;
   }
 
@@ -1263,6 +1286,11 @@ function phoneNumbersFor(starterVehicle, purchasedVehicles) {
 function summonStarterVehicle(player) {
   const account = getAccount(player);
   const key = sessions.get(player.id);
+  const starterVehicle = ensureStarterVehicle(account);
+  if (starterVehicle && starterVehicle.impound) {
+    phoneNotice(player, `Автомобиль помещён на спецстоянку ГИБДД: ${starterVehicle.impound.reason}.`);
+    return;
+  }
   const existing = spawnedStarterVehicles.get(key);
   if (existing && mp.vehicles.exists(existing)) {
     if (player.vehicle) {
@@ -1313,7 +1341,6 @@ function summonStarterVehicle(player) {
       return;
     }
 
-    const starterVehicle = ensureStarterVehicle(account);
     clearVehicleRuntimeState(existing);
     existing.destroy();
     unregisterVehicleFuel(existing);
@@ -1388,7 +1415,6 @@ function summonStarterVehicle(player) {
     return;
   }
 
-  const starterVehicle = ensureStarterVehicle(account);
   const vehicle = mp.vehicles.new(
     mp.joaat(starterVehicle.model),
     new mp.Vector3(parkingSpot.x, parkingSpot.y, parkingSpot.z),
@@ -1428,6 +1454,10 @@ function summonPurchasedVehicle(player, vehicleId) {
   const vehicle = purchasedVehicleById(account, vehicleId);
   if (!vehicle) {
     phoneNotice(player, 'Этот автомобиль не найден в твоём гараже.');
+    return;
+  }
+  if (vehicle.impound) {
+    phoneNotice(player, `Автомобиль помещён на спецстоянку ГИБДД: ${vehicle.impound.reason}.`);
     return;
   }
   if (player.vehicle) {
@@ -2625,13 +2655,37 @@ function showHelp(player) {
   message(player, 'Инвентарь: I; быстрые слоты: 1–4. Предметы выдаются разрешённым администраторам через /inventorygive.');
   message(player, 'Работа курьера доступна через приложение «Работа» в телефоне.');
   message(player, 'Жильё: /home — статус, /home rent — аренда/продление за 1 000 ₽ на 24 часа, E у точки — вход/выход.');
-  message(player, 'МЧС: /call 101 — сообщить о пожаре; /fires — активные вызовы; /mchs inspect safe [описание] или violation <штраф> [описание]; /mchs reports.');
+  message(player, 'Вызовы: /call 101 — МЧС; /call 102 — УВД; /call 103 — ГИБДД; /call 104 — ФСБ; /call 105 — Росгвардия (ФСВНГ) (после номера укажи описание).');
+  message(player, 'МЧС: /fires — активные вызовы; /mchs inspect safe [описание] или violation <штраф> [описание]; /mchs reports.');
   if (isPoliceMember(player)) {
-    message(player, 'МВД: /police calls, /police respond <ID дела>, /police wanted, /police escort <статик ID>, /police arrest <статик ID>.');
+    message(player, 'УВД: /police calls, /police respond <ID>, /police complete <ID>, /police wanted, /police escort <статик ID>, /police arrest <статик ID>; /support <ведомство> <ID вызова>.');
+  }
+  if (isFactionMember(player, 'gibdd')) {
+    message(player, 'ГИБДД: /gibdd calls|respond <ID>|complete <ID>, check, warn <водитель> <причина>, notices <статик ID>, impound <ID автомобиля> <stolen|unsafe> [описание], release <ID автомобиля>, roadblock <описание>, blocks, clearblock <ID>.');
+  }
+  if (isFactionMember(player, 'fsb')) {
+    message(player, 'ФСБ: /fsb calls|respond <ID>|complete <ID>, /fsb report <описание>, /fsb orders; заместитель/директор: /fsb order <статик ID> <основание>.');
+  }
+  if (isFactionMember(player, 'rosgvardiya')) {
+    message(player, 'Росгвардия (ФСВНГ): /rosgvardiya calls|respond <ID>|complete <ID>|posts|arrest-support <статик ID>; посты — /rosgvardiya post start <ID>|finish|cancel.');
+  }
+  if (isFactionMember(player, 'army')) {
+    message(player, 'ВС РФ: /army posts; guard start <ID поста>|finish|cancel; patrol start|checkpoint <ID>|complete|cancel; range start|finish|cancel. Поставки — /supply orders, accept <ID>, deliver <ID>; рейсы снабжения считаются колоннами.');
+  }
+  if (isFactionMember(player, 'fso')) {
+    message(player, 'ФСО: /fso requests, /fso accept <ID>, /fso complete <ID>, /fso status, /fso cancel <ID>.');
+  }
+  const factionDetails = factionMemberDetails(player);
+  if (canRequestFsoEscort(factionDetails)) {
+    message(player, 'Правительство: /speccom escort — запросить сопровождение; /speccom status и /speccom cancel <ID> — проверить или отменить запрос.');
+  }
+  if (isSupplyFactionMember(player)) {
+    message(player, 'Ведомственное снабжение: /supply request <medkit|armor_vest|pistol|carbine> <количество>, /supply stock, /supply take <предмет> <количество>.');
   }
   message(player, 'Фракции: /faction invite <faction|org> <статик ID>, /faction accept|decline <ID>, /faction leave <faction|org>.');
   if (adminIsAuthorized(player)) {
     message(player, '/factionadmin createorg <статик ID лидера> <название> или /factionadmin setrank <faction|org> <ID группы> <статик ID> <ранг; для настраиваемых фракций — ID звания из планшета>.');
+    message(player, '/agencyadmin depot <ID фракции> — склад; supply-hub — загрузка ВС РФ; post <army|rosgvardiya> <base|range|checkpoint|tower|headquarters> <название> — пост на текущих координатах; posts, remove-post <ID>.');
   }
   message(player, '/conviction <статик ID> <месяцев> <причина> — добавить приговор (для разрешённых ID)');
   message(player, 'Телефон: стрелка вверх или Tab. Доступны SMS, банк, GPS, вакансии, такси и объявления.');
@@ -2919,6 +2973,119 @@ function isPoliceMember(player) {
   return Boolean(membership && membership.id === 'police');
 }
 
+function factionMemberDetails(player) {
+  const character = characterFor(player);
+  const membership = character
+    ? factionManager.membership(character, 'faction')
+    : null;
+  return membership
+    ? {
+        character,
+        membership,
+        rank: factionManager.rankFor(character, 'faction'),
+        staticId: factionStaticId(player)
+      }
+    : null;
+}
+
+function isFactionMember(player, factionId) {
+  const details = factionMemberDetails(player);
+  return Boolean(details && (!factionId || details.membership.id === factionId));
+}
+
+function isSupplyFactionMember(player) {
+  const details = factionMemberDetails(player);
+  return Boolean(details &&
+    AgencyOperations.SUPPLY_FACTION_IDS.includes(details.membership.id));
+}
+
+function isSeniorAgencyMember(details) {
+  return Boolean(details && details.rank &&
+    (details.rank.tier === 'senior' || details.rank.tier === 'leader'));
+}
+
+function factionIdFromInput(value) {
+  const normalized = String(value || '').trim().toLowerCase();
+  const faction = Factions.FACTIONS.find((entry) =>
+    entry.id === normalized ||
+    entry.name.toLowerCase() === normalized ||
+    entry.aliases.some((alias) => alias.toLowerCase() === normalized)
+  );
+  return faction ? faction.id : null;
+}
+
+function notifyAgencyFactionMembers(factionId, text) {
+  mp.players.forEach((player) => {
+    if (isFactionMember(player, factionId)) message(player, text);
+  });
+}
+
+function formatLawCallPosition(position) {
+  return `${Math.round(position.x)}, ${Math.round(position.y)}`;
+}
+
+function activeLawCallById(callId) {
+  const factionIds = ['police', 'gibdd', 'fsb', 'rosgvardiya'];
+  for (const factionId of factionIds) {
+    const call = lawEnforcementManager.getCall(callId, factionId, Date.now());
+    if (call) return call;
+  }
+  return null;
+}
+
+function createLawEnforcementCall(player, factionId, type, description, details) {
+  if (player.dimension !== 0 || !Police.isValidPosition(player.position)) {
+    message(player, 'Вызов доступен только в игровом мире.');
+    return null;
+  }
+  const account = getAccount(player);
+  const staticId = ensureStaticId(account);
+  const now = Date.now();
+  const lastCall = lawCallCooldowns.get(staticId) || 0;
+  const remaining = 2 * 60 * 1000 - (now - lastCall);
+  if (remaining > 0) {
+    message(player, `Повторное сообщение доступно через ${Math.ceil(remaining / 1000)} сек.`);
+    return null;
+  }
+
+  const request = Object.assign({
+    factionId,
+    type,
+    reporterStaticId: staticId,
+    description,
+    position: player.position
+  }, details || {});
+  const result = lawEnforcementManager.createCall(request, now);
+  if (result.error) {
+    message(player, result.error === 'too-many-calls'
+      ? 'Очередь ведомства заполнена. Попробуй сообщить позже.'
+      : 'Не удалось зарегистрировать вызов.');
+    return null;
+  }
+
+  lawCallCooldowns.set(staticId, now);
+  const call = result.call;
+  const factionName = agencyFactionName(factionId);
+  message(player, `Сообщение передано в ${factionName}. Номер вызова: ${call.id}.`);
+  notifyAgencyFactionMembers(
+    factionId,
+    `Вызов ${call.id}: ${call.description}; координаты ${formatLawCallPosition(call.position)}.`
+  );
+  return call;
+}
+
+function setAgencyWaypoint(player, position) {
+  player.call('ragerp:phone:waypoint', [JSON.stringify({
+    x: Number(position.x),
+    y: Number(position.y)
+  })]);
+}
+
+function agencyFactionName(factionId) {
+  const faction = Factions.FACTIONS.find((entry) => entry.id === factionId);
+  return faction ? faction.name : factionId;
+}
+
 function notifyPoliceMembers(text) {
   mp.players.forEach((player) => {
     if (isPoliceMember(player)) message(player, text);
@@ -2992,7 +3159,8 @@ function releasePoliceEscort(suspectStaticId, notice) {
 function cleanupPoliceEscortsForPlayer(staticId) {
   releasePoliceEscort(staticId, 'Сопровождение прекращено.');
   Array.from(policeEscorts.entries()).forEach(([suspectStaticId, escort]) => {
-    if (escort.officerStaticId === staticId) {
+    if (escort.officerStaticId === staticId ||
+        escort.rosgvardiyaStaticId === staticId) {
       releasePoliceEscort(suspectStaticId, 'Сопровождение прекращено.');
     }
   });
@@ -3613,12 +3781,39 @@ function handleMedicalDefibrillatorShock(player) {
   broadcastMedicalIncidentState();
 }
 
-function handleMchsCall(player, args) {
-  if (String(args[0] || '') !== '101') {
-    message(player, 'Использование: /call 101 — сообщить о пожаре.');
+function handleEmergencyCall(player, args) {
+  const serviceNumber = String(args[0] || '');
+  if (!['101', '102', '103', '104', '105'].includes(serviceNumber)) {
+    message(player, 'Использование: /call 101 — пожар; 102 — УВД; 103 — ГИБДД; 104 — ФСБ; 105 — Росгвардия (ФСВНГ).');
     return;
   }
   if (!requireCharacter(player)) return;
+  if (serviceNumber !== '101') {
+    const description = args.slice(1).join(' ').trim();
+    if (description.length < 8 || description.length > 200) {
+      message(player, `Использование: /call ${serviceNumber} <краткое описание, 8–200 символов>.`);
+      return;
+    }
+    const factionId = {
+      '102': 'police',
+      '103': 'gibdd',
+      '104': 'fsb',
+      '105': 'rosgvardiya'
+    }[serviceNumber];
+    const type = {
+      police: 'public-report',
+      gibdd: 'traffic-incident',
+      fsb: 'special-investigation',
+      rosgvardiya: 'public-order'
+    }[factionId];
+    try {
+      createLawEnforcementCall(player, factionId, type, description);
+    } catch (error) {
+      console.error('[RageRP law enforcement] Could not create a public call:', error);
+      message(player, 'Не удалось сохранить вызов. Попробуй позже.');
+    }
+    return;
+  }
   if (player.dimension !== 0 || !Mchs.isValidPosition(player.position)) {
     message(player, 'Вызов пожарных доступен только в игровом мире.');
     return;
@@ -3677,7 +3872,7 @@ function handleMchsFires(player) {
 function handlePoliceCommand(player, args) {
   if (!requireCharacter(player)) return;
   if (!isPoliceMember(player)) {
-    message(player, 'Команда доступна только сотрудникам МВД.');
+    message(player, 'Команда доступна только сотрудникам УВД.');
     return;
   }
 
@@ -3685,12 +3880,22 @@ function handlePoliceCommand(player, args) {
   const officerStaticId = factionStaticId(player);
   const now = Date.now();
   if (action === 'calls') {
+    const agencyCalls = lawEnforcementManager.callsFor('police', now);
     const calls = policeManager.activeCallsAt(now);
-    if (!calls.length) {
-      message(player, 'Активных полицейских вызовов нет.');
+    if (!calls.length && !agencyCalls.length) {
+      message(player, 'Активных вызовов УВД нет.');
       return;
     }
 
+    agencyCalls.forEach((call) => {
+      const assigned = call.assignedStaticId
+        ? `; экипаж ${call.assignedStaticId}`
+        : '';
+      message(
+        player,
+        `${call.id}: ${call.description}; ${formatLawCallPosition(call.position)}${assigned}.`
+      );
+    });
     calls.forEach((call) => {
       const state = call.stage === 'vehicle-started'
         ? `угон подтверждён, подозреваемый ${call.suspectStaticId}`
@@ -3708,12 +3913,25 @@ function handlePoliceCommand(player, args) {
 
   if (action === 'respond') {
     const callId = String(args[1] || '');
+    const agencyAssignment = lawEnforcementManager.assignCall(
+      callId,
+      'police',
+      officerStaticId,
+      now
+    );
+    if (!agencyAssignment.error) {
+      const call = agencyAssignment.call;
+      setAgencyWaypoint(player, call.position);
+      message(player, `Вызов ${call.id} принят. Маршрут отмечен на GPS.`);
+      return;
+    }
     const result = policeManager.assignCall(callId, officerStaticId, now);
     if (result.error) {
       const notices = {
         'invalid-request': 'Укажи полный ID вызова.',
         'call-not-found': 'Вызов уже закрыт или истёк.',
-        'call-already-assigned': 'Этот вызов уже принял другой сотрудник.'
+        'call-already-assigned': 'Этот вызов уже принял другой сотрудник.',
+        'call-not-open': 'Этот вызов уже принял другой сотрудник.'
       };
       message(player, notices[result.error] || 'Не удалось принять вызов.');
       return;
@@ -3725,6 +3943,32 @@ function handlePoliceCommand(player, args) {
       y: call.position.y
     })]);
     message(player, `Вызов ${call.id} принят. Маршрут отмечен на GPS.`);
+    return;
+  }
+
+  if (action === 'complete') {
+    if (player.dimension !== 0) {
+      message(player, 'Закрыть вызов можно только в обычном игровом мире.');
+      return;
+    }
+    const result = lawEnforcementManager.completeCall(
+      String(args[1] || ''),
+      'police',
+      officerStaticId,
+      player.position,
+      now
+    );
+    const errors = {
+      'call-not-found': 'Вызов не найден или уже закрыт.',
+      'not-assigned': 'Завершить вызов может только назначенный сотрудник.',
+      'not-at-scene': 'Для закрытия вызова нужно находиться не дальше 25 м от места происшествия.',
+      'too-soon': 'Перед закрытием вызова нужно отработать не менее 30 секунд.'
+    };
+    if (result.error) {
+      message(player, errors[result.error] || 'Не удалось закрыть вызов.');
+      return;
+    }
+    message(player, `Вызов ${result.call.id} закрыт.`);
     return;
   }
 
@@ -3754,7 +3998,7 @@ function handlePoliceCommand(player, args) {
       const presence = online ? 'в городе' : 'не в городе';
       message(
         player,
-        `${staticId} — ${name}, ${presence}, осталось ${Math.ceil(remaining / 60000)} мин.; дело ${character.policeWanted.caseId}.`
+        `${staticId} — ${name}, ${presence}, осталось ${Math.ceil(remaining / 60000)} мин.; ${character.policeWanted.reason === 'fsb-warrant' ? `ордер ФСБ: ${character.policeWanted.details}; выдал ${character.policeWanted.issuedBy}` : `дело ${character.policeWanted.caseId}`}.`
       );
     });
     return;
@@ -3801,7 +4045,30 @@ function handlePoliceCommand(player, args) {
       return;
     }
 
+    const jointRequest = activeJointDetentionRequest(suspectStaticId, now);
+    if (jointRequest) {
+      const jointCall = lawEnforcementManager.getCall(
+        jointRequest.callId,
+        'police',
+        now
+      );
+      const rosMember = findOnlinePlayerByStaticId(
+        jointRequest.rosgvardiyaStaticId
+      );
+      if (!jointCall || jointCall.assignedStaticId !== officerStaticId ||
+          !rosMember || !isFactionMember(rosMember.player, 'rosgvardiya') ||
+          rosMember.player.dimension !== suspect.dimension ||
+          policeDistanceSquared(rosMember.player.position, suspect.position) > 8 * 8) {
+        message(player, 'Для совместного задержания прими вызов УВД и дождись сотрудника Росгвардии рядом с подозреваемым.');
+        return;
+      }
+    }
+
     const call = policeManager.getCall(wanted.caseId, now);
+    if (!call && wanted.reason !== 'fsb-warrant') {
+      message(player, 'Основание для задержания не найдено или срок розыска истёк.');
+      return;
+    }
     if (call && call.assignedOfficerStaticId &&
         call.assignedOfficerStaticId !== officerStaticId) {
       message(player, 'Дело сопровождает другой сотрудник.');
@@ -3835,7 +4102,10 @@ function handlePoliceCommand(player, args) {
     policeEscorts.set(suspectStaticId, {
       officerStaticId,
       callId: wanted.caseId,
-      vehicle: player.vehicle
+      vehicle: player.vehicle,
+      rosgvardiyaStaticId: jointRequest
+        ? jointRequest.rosgvardiyaStaticId
+        : null
     });
     suspect.call('ragerp:police:restrained', [true]);
     message(player, `${target.name} доставляется в участок.`);
@@ -3855,6 +4125,15 @@ function handlePoliceCommand(player, args) {
         !suspect || !wanted || wanted.caseId !== escort.callId) {
       message(player, 'Сначала начни сопровождение разыскиваемого: /police escort <статик ID>.');
       return;
+    }
+    if (escort.rosgvardiyaStaticId) {
+      const rosMember = findOnlinePlayerByStaticId(escort.rosgvardiyaStaticId);
+      if (!rosMember || !isFactionMember(rosMember.player, 'rosgvardiya') ||
+          rosMember.player.dimension !== 0 ||
+          policeDistanceSquared(rosMember.player.position, player.position) > 12 * 12) {
+        message(player, 'Совместное задержание требует присутствия сотрудника Росгвардии у участка.');
+        return;
+      }
     }
     if (!player.vehicle || player.seat !== -1 ||
         suspect.vehicle !== player.vehicle || suspect.seat !== 0 ||
@@ -3913,8 +4192,12 @@ function handlePoliceCommand(player, args) {
 
     suspectCharacter.position = Object.assign({}, Police.CUSTODY_POSITION);
     try {
-      const vehicleInfo = lockStolenVehicleForOwner(wanted.vehicleId);
-      if (!vehicleInfo) saveAccounts();
+      if (wanted.reason === 'vehicle-theft') {
+        const vehicleInfo = lockStolenVehicleForOwner(wanted.vehicleId);
+        if (!vehicleInfo) saveAccounts();
+      } else {
+        saveAccounts();
+      }
     } catch (error) {
       policeManager.clearCustody(suspectStaticId, suspectCharacter);
       suspectCharacter.policeWanted = previousWanted;
@@ -3935,7 +4218,28 @@ function handlePoliceCommand(player, args) {
       return;
     }
 
+    if (escort.rosgvardiyaStaticId) {
+      const jointRequest = activeJointDetentionRequest(suspectStaticId, now);
+      if (jointRequest && jointRequest.callId) {
+        try {
+          const completedSupport = lawEnforcementManager.completeAssignedCall(
+            jointRequest.callId,
+            'police',
+            officerStaticId,
+            now
+          );
+          if (completedSupport.error) {
+            console.error('[RageRP law enforcement] Could not close the joint detention call:', completedSupport.error);
+            message(player, 'Арест оформлен, но вызов совместного задержания не удалось закрыть.');
+          }
+        } catch (error) {
+          console.error('[RageRP law enforcement] Could not persist joint detention completion:', error);
+          message(player, 'Арест оформлен, но состояние вызова совместного задержания не сохранилось.');
+        }
+      }
+    }
     policeEscorts.delete(suspectStaticId);
+    jointDetentionRequests.delete(suspectStaticId);
     policeManager.resolveCall(wanted.caseId, now);
     suspect.call('ragerp:police:restrained', [true]);
     suspect.dimension = 0;
@@ -3951,7 +4255,1636 @@ function handlePoliceCommand(player, args) {
     return;
   }
 
-  message(player, 'Команды МВД: /police calls, /police respond <ID дела>, /police wanted, /police escort <статик ID>, /police arrest <статик ID>.');
+  message(player, 'Команды УВД: /police calls, /police respond <ID>, /police complete <ID>, /police wanted, /police escort <статик ID>, /police arrest <статик ID>.');
+}
+
+function findPersonalVehicleRecordById(vehicleId) {
+  for (const [accountKey, account] of Object.entries(accounts)) {
+    if (!account || !account.character) continue;
+    const starterVehicle = account.character.starterVehicle;
+    if (starterVehicle && starterVehicle.vehicleId === vehicleId) {
+      return {
+        accountKey,
+        account,
+        vehicle: starterVehicle,
+        ownerStaticId: ensureStaticId(account),
+        vehicleType: 'starter'
+      };
+    }
+    const purchasedVehicle = purchasedVehicleById(account, vehicleId);
+    if (purchasedVehicle) {
+      return {
+        accountKey,
+        account,
+        vehicle: purchasedVehicle,
+        ownerStaticId: ensureStaticId(account),
+        vehicleType: 'purchased'
+      };
+    }
+  }
+  return null;
+}
+
+function nearestRegisteredPersonalVehicle(player, radius) {
+  let nearest = null;
+  const maximumDistanceSquared = radius * radius;
+  mp.vehicles.forEach((entity) => {
+    if (entity.dimension !== player.dimension ||
+        !Police.isValidPosition(entity.position)) return;
+    const distanceSquared = policeDistanceSquared(player.position, entity.position);
+    if (distanceSquared > maximumDistanceSquared ||
+        (nearest && distanceSquared >= nearest.distanceSquared)) return;
+    const info = starterVehicleForEntity(entity);
+    if (info) nearest = { info, distanceSquared };
+  });
+  return nearest;
+}
+
+function handleInteragencySupportCommand(player, args) {
+  if (!requireCharacter(player)) return;
+  const details = factionMemberDetails(player);
+  if (!details || !['police', 'gibdd', 'fsb', 'rosgvardiya']
+    .includes(details.membership.id)) {
+    message(player, 'Запрашивать межведомственное подкрепление могут только сотрудники правоохранительных ведомств.');
+    return;
+  }
+  const targetFactionId = factionIdFromInput(args[0]);
+  const sourceCallId = String(args[1] || '');
+  const supportedFactions = ['police', 'gibdd', 'fsb', 'rosgvardiya'];
+  let sourceCall = activeLawCallById(sourceCallId);
+  if (!sourceCall && details.membership.id === 'police') {
+    const theftCall = policeManager.getCall(sourceCallId, Date.now());
+    if (theftCall) {
+      sourceCall = {
+        id: theftCall.id,
+        factionId: 'police',
+        type: 'vehicle-theft',
+        targetStaticId: theftCall.suspectStaticId,
+        description: theftCall.stage === 'vehicle-started'
+          ? `Подтверждённый угон ${theftCall.plate}`
+          : `Попытка угона ${theftCall.plate}`,
+        position: theftCall.position
+      };
+    }
+  }
+  if (!supportedFactions.includes(targetFactionId) ||
+      targetFactionId === details.membership.id ||
+      !sourceCall || sourceCall.factionId !== details.membership.id) {
+    message(player, 'Использование: /support <УВД|ГИБДД|ФСБ|Росгвардия> <ID вашего активного вызова>.');
+    return;
+  }
+  const description =
+    `Подкрепление по вызову ${sourceCall.id}: ${sourceCall.description}`.slice(0, 240);
+  try {
+    const result = createLawEnforcementCall(
+      player,
+      targetFactionId,
+      'interagency-support',
+      description,
+      {
+        sourceFactionId: details.membership.id,
+        sourceCallId: sourceCall.id,
+        targetStaticId: sourceCall.targetStaticId
+      }
+    );
+    if (result) {
+      message(player, `Запрос подкрепления ${result.id} отправлен в ${agencyFactionName(targetFactionId)}.`);
+    }
+  } catch (error) {
+    console.error('[RageRP law enforcement] Could not create a support request:', error);
+    message(player, 'Не удалось сохранить запрос подкрепления.');
+  }
+}
+
+function handleFsbWarrantCommand(player, args, details) {
+  const rank = details && details.rank;
+  if (!rank || (rank.tier !== 'leader' && rank.id !== 'fsb_17')) {
+    message(player, 'Ордер могут выписывать только заместитель директора или директор ФСБ.');
+    return;
+  }
+
+  const action = String(args[0] || '').toLowerCase();
+  const issuerStaticId = details.staticId;
+  if (action === 'orders') {
+    const now = Date.now();
+    const entries = Object.values(accounts)
+      .filter((account) => account && account.character &&
+        account.character.policeWanted &&
+        account.character.policeWanted.reason === 'fsb-warrant' &&
+        policeManager.remainingMs(
+          'wanted',
+          String(account.staticId || ''),
+          account.character,
+          now
+        ) > 0)
+      .slice(0, 20);
+    if (!entries.length) {
+      message(player, 'Активных ордеров ФСБ нет.');
+      return;
+    }
+    entries.forEach((account) => {
+      const character = account.character;
+      const wanted = character.policeWanted;
+      const remaining = policeManager.remainingMs(
+        'wanted',
+        ensureStaticId(account),
+        character,
+        now
+      );
+      if (remaining <= 0) return;
+      message(
+        player,
+        `${ensureStaticId(account)} — ${character.firstName} ${character.lastName}; ${wanted.details}; выдал ${wanted.issuedBy}; дело ${wanted.caseId}.`
+      );
+    });
+    return;
+  }
+  if (action !== 'order' || args.length < 3) {
+    message(player, 'ФСБ: /fsb calls, /fsb respond <ID>, /fsb complete <ID>, /fsb orders, /fsb order <статик ID> <основание>.');
+    return;
+  }
+
+  const targetStaticId = String(args[1] || '');
+  const reason = args.slice(2).join(' ').trim();
+  const target = accountByStaticId(targetStaticId);
+  if (!/^\d{3}-\d{3}$/.test(targetStaticId) ||
+      targetStaticId === issuerStaticId || !target || !target.account.character ||
+      reason.length < 8 || reason.length > 200) {
+    message(player, 'Укажи существующего персонажа и основание длиной 8–200 символов.');
+    return;
+  }
+
+  const now = Date.now();
+  const caseId = crypto.randomBytes(12).toString('hex');
+  const result = policeManager.setWarrant(
+    targetStaticId,
+    target.account.character,
+    {
+      caseId,
+      vehicleId: crypto.randomBytes(16).toString('hex'),
+      issuedBy: issuerStaticId,
+      reason
+    },
+    now
+  );
+  if (result.error) {
+    message(player, result.error === 'already-wanted'
+      ? 'У персонажа уже есть активный розыск; новый ордер не создан.'
+      : 'Не удалось оформить ордер.');
+    return;
+  }
+  try {
+    saveAccounts();
+  } catch (error) {
+    policeManager.clearWanted(targetStaticId, target.account.character);
+    console.error('[RageRP FSB] Could not save a warrant:', error);
+    message(player, 'Ордер отменён: не удалось сохранить данные.');
+    return;
+  }
+
+  const suspect = findOnlinePlayerByStaticId(targetStaticId);
+  if (suspect) message(suspect.player, 'ФСБ выдало ордер на задержание. Сотрудники УВД могут доставить тебя в участок.');
+  notifyPoliceMembers(`ФСБ выдало ордер на задержание ${targetStaticId}. Основание: ${reason}. Дело ${caseId}; используй /police escort и /police arrest.`);
+  message(player, `Ордер ФСБ оформлен на ${targetStaticId}. Дело ${caseId}; УВД получило уведомление.`);
+}
+
+function handleGibddCommand(player, args, details) {
+  const action = String(args[0] || '').toLowerCase();
+  const officerStaticId = details.staticId;
+  const now = Date.now();
+  if (action === 'check') {
+    if (player.dimension !== 0) {
+      message(player, 'Проверка автомобиля доступна только в обычном игровом мире.');
+      return;
+    }
+    const nearest = nearestRegisteredPersonalVehicle(player, 6);
+    if (!nearest) {
+      message(player, 'В радиусе 6 м нет зарегистрированного личного автомобиля.');
+      return;
+    }
+    const info = nearest.info;
+    const vehicle = info.vehicle;
+    const notices = lawEnforcementManager.trafficNoticesFor(info.ownerStaticId, 3);
+    message(player, `ПТС: владелец ${info.ownerStaticId}; номер ${vehicle.plate} ${vehicle.region}; модель ${vehicle.model}; ID ${vehicle.vehicleId}.`);
+    message(player, vehicle.impound
+      ? `Статус: спецстоянка ГИБДД (${vehicle.impound.reason}).`
+      : 'Статус: регистрации личного автомобиля ограничений нет.');
+    notices.forEach((notice) => {
+      message(player, `Предупреждение ${new Date(notice.createdAt).toLocaleString()}: ${notice.reason}.`);
+    });
+    return;
+  }
+  if (action === 'warn') {
+    const targetStaticId = String(args[1] || '');
+    const reason = args.slice(2).join(' ').trim();
+    const target = findOnlinePlayerByStaticId(targetStaticId);
+    if (player.dimension !== 0 || !target || target.player === player ||
+        !target.player.vehicle ||
+        target.player.seat !== -1 ||
+        target.player.dimension !== player.dimension ||
+        policeDistanceSquared(player.position, target.player.position) > 8 * 8 ||
+        reason.length < 3 || reason.length > 200) {
+      message(player, 'Использование: /gibdd warn <водитель в 8 м> <причина>. Штраф не списывается.');
+      return;
+    }
+    const info = starterVehicleForEntity(target.player.vehicle);
+    const plate = info
+      ? `${info.vehicle.plate} ${info.vehicle.region}`
+      : String(target.player.vehicle.numberPlate || 'UNKNOWN').slice(0, 24);
+    try {
+      const result = lawEnforcementManager.recordTrafficNotice({
+        officerStaticId,
+        subjectStaticId: targetStaticId,
+        plate,
+        reason
+      }, now);
+      if (result.error) {
+        message(player, 'Не удалось сохранить предупреждение.');
+        return;
+      }
+      message(player, `Водителю ${targetStaticId} вынесено предупреждение без штрафа.`);
+      message(target.player, `ГИБДД вынесло предупреждение: ${reason}. Денежный штраф не начислен.`);
+    } catch (error) {
+      console.error('[RageRP GIBDD] Could not save a traffic notice:', error);
+      message(player, 'Не удалось сохранить предупреждение.');
+    }
+    return;
+  }
+  if (action === 'notices') {
+    const targetStaticId = String(args[1] || '');
+    const notices = lawEnforcementManager.trafficNoticesFor(targetStaticId, 10);
+    if (!notices.length) {
+      message(player, 'Записанных предупреждений нет или статик ID указан неверно.');
+      return;
+    }
+    notices.forEach((notice) => {
+      message(player, `${notice.subjectStaticId}: ${notice.plate}; ${notice.reason}; сотрудник ${notice.officerStaticId}; ${new Date(notice.createdAt).toLocaleString()}.`);
+    });
+    return;
+  }
+  if (action === 'impound') {
+    const vehicleId = String(args[1] || '');
+    const kind = String(args[2] || '').toLowerCase();
+    const description = args.slice(3).join(' ').trim();
+    const info = personalVehicleInfoById(vehicleId);
+    if (player.dimension !== 0 || !info || info.entity.dimension !== player.dimension ||
+        policeDistanceSquared(player.position, info.entity.position) > 8 * 8 ||
+        !['stolen', 'unsafe'].includes(kind) ||
+        description.length > 160) {
+      message(player, 'Использование: /gibdd impound <ID автомобиля> <stolen|unsafe> [описание]; автомобиль должен быть рядом и без пассажиров.');
+      return;
+    }
+    let occupied = false;
+    mp.players.forEach((otherPlayer) => {
+      if (otherPlayer.vehicle === info.entity) occupied = true;
+    });
+    if (occupied) {
+      message(player, 'Нельзя эвакуировать автомобиль, пока в нём находятся игроки.');
+      return;
+    }
+    const confirmedTheft = kind === 'stolen' && (
+      policeManager.activeCallsAt(now).some((call) =>
+        call.stage === 'vehicle-started' && call.vehicleId === info.vehicle.vehicleId
+      ) ||
+      Object.values(accounts).some((account) => {
+        const wanted = account && account.character &&
+          account.character.policeWanted;
+        const staticId = String(account && account.staticId || '');
+        return wanted && wanted.reason === 'vehicle-theft' &&
+          wanted.vehicleId === info.vehicle.vehicleId &&
+          /^\d{3}-\d{3}$/.test(staticId) &&
+          policeManager.remainingMs(
+            'wanted',
+            staticId,
+            account.character,
+            now
+          ) > 0;
+      })
+    );
+    if (kind === 'stolen' && !confirmedTheft) {
+      message(player, 'Угон не подтверждён серверной записью; эвакуация по этому основанию запрещена.');
+      return;
+    }
+    if (kind === 'unsafe' && description.length < 8) {
+      message(player, 'Для опасной стоянки укажи подробное основание (не менее 8 символов).');
+      return;
+    }
+    const reason = kind === 'stolen'
+      ? `Подтверждённый угон${description ? `: ${description}` : ''}`
+      : `Опасная стоянка: ${description}`;
+    const updatedVehicle = Object.assign({}, info.vehicle, {
+      impound: {
+        id: crypto.randomBytes(12).toString('hex'),
+        reason,
+        officerStaticId,
+        createdAt: now,
+        previousLocked: Boolean(info.vehicle.locked)
+      },
+      locked: true
+    });
+    try {
+      persistVehicleRecord(info.account, updatedVehicle);
+    } catch (error) {
+      console.error('[RageRP GIBDD] Could not persist vehicle impound:', error);
+      message(player, 'Эвакуация отменена: не удалось сохранить автомобиль.');
+      return;
+    }
+    clearVehicleRuntimeState(info.entity);
+    unregisterVehicleFuel(info.entity);
+    info.entity.destroy();
+    if (info.vehicleType === 'starter') {
+      spawnedStarterVehicles.delete(info.accountKey);
+    } else {
+      spawnedPurchasedVehicles.delete(info.vehicle.vehicleId);
+    }
+    message(player, `Автомобиль ${info.vehicle.plate} владельца ${info.ownerStaticId} помещён на спецстоянку без списания денег.`);
+    const owner = playerByAccountKey(info.accountKey);
+    if (owner) message(owner, `Твой автомобиль помещён на спецстоянку ГИБДД: ${reason}. Денежный штраф не начислен.`);
+    return;
+  }
+  if (action === 'release') {
+    const vehicleId = String(args[1] || '');
+    const character = characterFor(player);
+    if (!factionManager.rankCanInvite(character, 'faction')) {
+      message(player, 'Снимать ограничение со спецстоянки может старший состав ГИБДД.');
+      return;
+    }
+    const info = findPersonalVehicleRecordById(vehicleId);
+    if (!info || !info.vehicle.impound) {
+      message(player, 'Эвакуированный автомобиль не найден.');
+      return;
+    }
+    const updatedVehicle = Object.assign({}, info.vehicle);
+    updatedVehicle.locked = Boolean(info.vehicle.impound.previousLocked);
+    delete updatedVehicle.impound;
+    try {
+      persistVehicleRecord(info.account, updatedVehicle);
+    } catch (error) {
+      console.error('[RageRP GIBDD] Could not release an impounded vehicle:', error);
+      message(player, 'Не удалось снять ограничение со спецстоянки.');
+      return;
+    }
+    message(player, `Ограничение с автомобиля ${updatedVehicle.plate} снято. Денежная плата не взималась.`);
+    const owner = playerByAccountKey(info.accountKey);
+    if (owner) message(owner, `ГИБДД сняло ограничение со спецстоянки. Автомобиль ${updatedVehicle.plate} снова доступен.`);
+    return;
+  }
+  if (action === 'roadblock') {
+    const description = args.slice(1).join(' ').trim();
+    if (description.length < 3 || player.dimension !== 0 ||
+        !Police.isValidPosition(player.position)) {
+      message(player, 'Использование: /gibdd roadblock <описание и цель поста>.');
+      return;
+    }
+    try {
+      const result = lawEnforcementManager.createRoadblock({
+        ownerStaticId: officerStaticId,
+        description,
+        position: player.position
+      }, now);
+      if (result.error) {
+        message(player, 'Достигнут лимит активных постов или данные некорректны.');
+        return;
+      }
+      message(player, `Пост ${result.roadblock.id} отмечен в журнале: ${formatLawCallPosition(result.roadblock.position)}. Используй /gibdd blocks для списка координат.`);
+      notifyAgencyFactionMembers('gibdd', `Пост ГИБДД ${result.roadblock.id}: ${description}; ${formatLawCallPosition(result.roadblock.position)}.`);
+    } catch (error) {
+      console.error('[RageRP GIBDD] Could not create a roadblock:', error);
+      message(player, 'Не удалось сохранить пост.');
+    }
+    return;
+  }
+  if (action === 'blocks') {
+    const roadblocks = lawEnforcementManager.activeRoadblocks(now);
+    if (!roadblocks.length) {
+      message(player, 'Активных постов ГИБДД нет.');
+      return;
+    }
+    roadblocks.forEach((roadblock) => {
+      message(player, `${roadblock.id}: ${roadblock.description}; ${formatLawCallPosition(roadblock.position)}; ответственный ${roadblock.ownerStaticId}.`);
+    });
+    return;
+  }
+  if (action === 'clearblock') {
+    const result = lawEnforcementManager.removeRoadblock(
+      String(args[1] || ''),
+      officerStaticId,
+      factionManager.rankCanManage(characterFor(player), 'faction')
+    );
+    const messages = {
+      'roadblock-not-found': 'Пост не найден.',
+      'not-authorized': 'Убрать пост может его автор или руководство ГИБДД.'
+    };
+    if (result.error) {
+      message(player, messages[result.error] || 'Не удалось убрать пост.');
+      return;
+    }
+    message(player, `Пост ${result.roadblock.id} удалён.`);
+    return;
+  }
+  message(player, 'ГИБДД: /gibdd calls|respond <ID>|complete <ID>, check, warn <статик ID> <причина>, notices <статик ID>, impound <ID автомобиля> <stolen|unsafe> [описание], release <ID автомобиля>, roadblock <описание>, blocks, clearblock <ID>.');
+}
+
+function handleLawEnforcementCommand(player, args, factionId) {
+  if (!requireCharacter(player)) return;
+  if (!isFactionMember(player, factionId)) {
+    message(player, `Команда доступна только сотрудникам ${agencyFactionName(factionId)}.`);
+    return;
+  }
+  const action = String(args[0] || '').toLowerCase();
+  const details = factionMemberDetails(player);
+  const officerStaticId = details.staticId;
+  const now = Date.now();
+
+  if (factionId === 'rosgvardiya' && action === 'post') {
+    handleRosgvardiyaPostCommand(player, args);
+    return;
+  }
+  if (factionId === 'rosgvardiya' && action === 'posts' && args.length === 1) {
+    showAgencyPosts(player, 'rosgvardiya');
+    return;
+  }
+  if (factionId === 'rosgvardiya' && action === 'arrest-support') {
+    requestJointDetentionSupport(player, args);
+    return;
+  }
+
+  if (action === 'calls') {
+    const calls = lawEnforcementManager.callsFor(factionId, now);
+    if (!calls.length) {
+      message(player, `Активных вызовов ${agencyFactionName(factionId)} нет.`);
+      return;
+    }
+    calls.forEach((call) => {
+      const assigned = call.assignedStaticId
+        ? `; экипаж ${call.assignedStaticId}`
+        : '';
+      const source = call.sourceFactionId
+        ? `; подкрепление по ${agencyFactionName(call.sourceFactionId)} ${call.sourceCallId}`
+        : '';
+      message(player, `${call.id}: ${call.description}; ${formatLawCallPosition(call.position)}${assigned}${source}.`);
+    });
+    return;
+  }
+
+  if (action === 'respond') {
+    const result = lawEnforcementManager.assignCall(
+      String(args[1] || ''),
+      factionId,
+      officerStaticId,
+      now
+    );
+    const errors = {
+      'invalid-request': 'Укажи полный ID вызова.',
+      'call-not-found': 'Вызов уже закрыт или истёк.',
+      'call-not-open': 'Этот вызов уже принял другой сотрудник.'
+    };
+    if (result.error) {
+      message(player, errors[result.error] || 'Не удалось принять вызов.');
+      return;
+    }
+    setAgencyWaypoint(player, result.call.position);
+    message(player, `Вызов ${result.call.id} принят. Маршрут отмечен на GPS.`);
+    return;
+  }
+
+  if (action === 'complete') {
+    if (player.dimension !== 0) {
+      message(player, 'Закрыть вызов можно только в обычном игровом мире.');
+      return;
+    }
+    const result = lawEnforcementManager.completeCall(
+      String(args[1] || ''),
+      factionId,
+      officerStaticId,
+      player.position,
+      now
+    );
+    const errors = {
+      'call-not-found': 'Вызов не найден или уже закрыт.',
+      'not-assigned': 'Завершить вызов может только назначенный сотрудник.',
+      'not-at-scene': 'Для закрытия вызова нужно находиться не дальше 25 м от места происшествия.',
+      'too-soon': 'Перед закрытием вызова нужно отработать не менее 30 секунд.'
+    };
+    if (result.error) {
+      message(player, errors[result.error] || 'Не удалось закрыть вызов.');
+      return;
+    }
+    message(player, `Вызов ${result.call.id} закрыт.`);
+    return;
+  }
+
+  if (factionId === 'gibdd') {
+    handleGibddCommand(player, args, details);
+    return;
+  }
+  if (factionId === 'fsb') {
+    if (action === 'report') {
+      const description = args.slice(1).join(' ').trim();
+      if (description.length < 8 || description.length > 200) {
+        message(player, 'Использование: /fsb report <описание расследования, 8–200 символов>.');
+        return;
+      }
+      try {
+        createLawEnforcementCall(
+          player,
+          'fsb',
+          'special-investigation',
+          description
+        );
+      } catch (error) {
+        console.error('[RageRP FSB] Could not create an investigation:', error);
+        message(player, 'Не удалось зарегистрировать расследование.');
+      }
+      return;
+    }
+    handleFsbWarrantCommand(player, args, details);
+    return;
+  }
+
+  message(player, 'Росгвардия (ФСВНГ): /rosgvardiya calls, respond <ID>, complete <ID>, post start|finish, arrest-support <статик ID>.');
+}
+
+function destroyPracticeRangeTargets(postId) {
+  const targets = agencyPracticeRangeObjects.get(postId) || [];
+  agencyPracticeRangeTargetPositions.delete(postId);
+  targets.forEach((target) => {
+    if (target && typeof target.destroy === 'function' &&
+        (!mp.objects || typeof mp.objects.exists !== 'function' ||
+          mp.objects.exists(target))) {
+      target.destroy();
+    }
+    if (target && target.id !== undefined) {
+      agencyPracticeRangeTargets.delete(target.id);
+    }
+  });
+  agencyPracticeRangeObjects.delete(postId);
+}
+
+function spawnPracticeRangeTargets(post) {
+  destroyPracticeRangeTargets(post.id);
+  if (!mp.objects || typeof mp.objects.new !== 'function' ||
+      typeof mp.Vector3 !== 'function') {
+    console.error('[RageRP agency operations] RAGE:MP object API is unavailable for practice targets.');
+    return false;
+  }
+
+  const radians = Number(post.heading) * Math.PI / 180;
+  const directionX = -Math.sin(radians);
+  const directionY = Math.cos(radians);
+  const targets = [];
+  const targetPositions = [];
+  try {
+    [10, 20, 30].forEach((distance) => {
+      const position = {
+        x: post.position.x + directionX * distance,
+        y: post.position.y + directionY * distance,
+        z: post.position.z
+      };
+      const target = mp.objects.new(
+        'prop_range_target_01',
+        new mp.Vector3(
+          position.x,
+          position.y,
+          position.z
+        ),
+        {
+          dimension: 0,
+          rotation: new mp.Vector3(0, 0, (Number(post.heading) + 180) % 360)
+        }
+      );
+      targets.push(target);
+      targetPositions.push(position);
+      agencyPracticeRangeTargets.set(target.id, post.id);
+    });
+  } catch (error) {
+    targets.forEach((target) => {
+      if (target && typeof target.destroy === 'function') target.destroy();
+      if (target && target.id !== undefined) {
+        agencyPracticeRangeTargets.delete(target.id);
+      }
+    });
+    console.error(`[RageRP agency operations] Could not create practice targets for "${post.name}":`, error);
+    return false;
+  }
+  agencyPracticeRangeObjects.set(post.id, targets);
+  agencyPracticeRangeTargetPositions.set(post.id, targetPositions);
+  return true;
+}
+
+function beginAgencyDuty(player, details, session) {
+  if (agencyDutySessions.has(details.staticId)) {
+    message(player, 'У тебя уже есть активное служебное задание. Заверши его или отмени.');
+    return false;
+  }
+  agencyDutySessions.set(details.staticId, {
+    ...session,
+    factionId: details.membership.id,
+    staticId: details.staticId,
+    startedAt: Date.now()
+  });
+  return true;
+}
+
+function finishAgencyDuty(player, details, activity) {
+  const session = agencyDutySessions.get(details.staticId);
+  if (!session || session.factionId !== details.membership.id ||
+      session.activity !== activity) {
+    message(player, 'У тебя нет такого активного задания.');
+    return null;
+  }
+  agencyDutySessions.delete(details.staticId);
+  return session;
+}
+
+function showAgencyPosts(player, factionId) {
+  const posts = agencyOperationsManager.postsFor(factionId);
+  if (!posts.length) {
+    message(player, `Посты ${agencyFactionName(factionId)} ещё не настроены.`);
+    return;
+  }
+  const labels = {
+    base: 'пост базы',
+    range: 'стрельбище',
+    checkpoint: 'КПП',
+    tower: 'вышка',
+    headquarters: 'штаб'
+  };
+  posts.forEach((post) => {
+    message(
+      player,
+      `${post.id}: ${labels[post.type]} «${post.name}» · ${formatPolicePosition(post.position)}.`
+    );
+  });
+}
+
+function handleArmyCommand(player, args) {
+  if (!requireCharacter(player)) return;
+  const details = factionMemberDetails(player);
+  if (!details || details.membership.id !== 'army') {
+    message(player, 'Команды доступны только сотрудникам ВС РФ.');
+    return;
+  }
+  if (player.dimension !== 0 || !isValidPosition(player.position)) {
+    message(player, 'Служебные задания доступны только в обычном игровом мире.');
+    return;
+  }
+
+  const action = String(args[0] || '').toLowerCase();
+  const subAction = String(args[1] || '').toLowerCase();
+  const session = agencyDutySessions.get(details.staticId);
+  const now = Date.now();
+
+  if (action === 'posts' && args.length === 1) {
+    showAgencyPosts(player, 'army');
+    return;
+  }
+
+  if (action === 'guard') {
+    if (subAction === 'start' && args.length === 3) {
+      const post = agencyOperationsManager.post(String(args[2] || ''));
+      if (!post || post.factionId !== 'army' || post.type !== 'base') {
+        message(player, 'Пост ВС РФ не найден. Посмотри список командой /army posts.');
+        return;
+      }
+      if (distanceSquared(player.position, post.position) > 20 * 20) {
+        message(player, 'Подойди к указанному посту базы на расстояние до 20 м.');
+        return;
+      }
+      if (!beginAgencyDuty(player, details, {
+        activity: 'guard',
+        postId: post.id
+      })) return;
+      message(player, `Дежурство на посту «${post.name}» началось. Завершить можно через 5 минут на месте.`);
+      return;
+    }
+    if (subAction === 'finish' && args.length === 2) {
+      if (!session || session.activity !== 'guard' ||
+          session.factionId !== 'army') {
+        message(player, 'У тебя нет активного дежурства на посту ВС РФ.');
+        return;
+      }
+      const post = agencyOperationsManager.post(session.postId);
+      if (!post || distanceSquared(player.position, post.position) > 20 * 20) {
+        message(player, 'Для завершения вернись на свой пост.');
+        return;
+      }
+      if (now - session.startedAt < 5 * 60 * 1000) {
+        message(player, 'Для завершения дежурства нужно отработать не менее 5 минут.');
+        return;
+      }
+      finishAgencyDuty(player, details, 'guard');
+      message(player, `Дежурство на посту «${post.name}» завершено.`);
+      return;
+    }
+    if (subAction === 'cancel' && args.length === 2) {
+      const cancelled = finishAgencyDuty(player, details, 'guard');
+      if (cancelled) message(player, 'Дежурство на посту отменено без зачёта.');
+      return;
+    }
+    message(player, 'Использование: /army guard start <ID поста>|finish|cancel.');
+    return;
+  }
+
+  if (action === 'patrol') {
+    if (subAction === 'start' && args.length === 2) {
+      if (!player.vehicle || player.seat !== -1) {
+        message(player, 'Патруль начинается за рулём служебного автомобиля.');
+        return;
+      }
+      const posts = agencyOperationsManager.postsFor('army')
+        .filter((post) => post.type === 'base');
+      if (posts.length < 2) {
+        message(player, 'Для маршрута патруля администратор должен настроить минимум два поста ВС РФ.');
+        return;
+      }
+      let currentPosition = player.position;
+      const remaining = posts.slice();
+      const route = [];
+      while (remaining.length) {
+        let nearestIndex = 0;
+        for (let index = 1; index < remaining.length; index += 1) {
+          if (distanceSquared(currentPosition, remaining[index].position) <
+              distanceSquared(currentPosition, remaining[nearestIndex].position)) {
+            nearestIndex = index;
+          }
+        }
+        const [nextPost] = remaining.splice(nearestIndex, 1);
+        route.push(nextPost.id);
+        currentPosition = nextPost.position;
+      }
+      if (!beginAgencyDuty(player, details, {
+        activity: 'patrol',
+        route,
+        nextRouteIndex: 0
+      })) return;
+      setAgencyWaypoint(player, posts.find((post) => post.id === route[0]).position);
+      message(player, `Патрульный маршрут начат. Постов: ${route.length}; GPS отмечает первый.`);
+      return;
+    }
+    if (subAction === 'checkpoint' && args.length === 3) {
+      if (!session || session.activity !== 'patrol' ||
+          session.factionId !== 'army') {
+        message(player, 'У тебя нет активного патрульного маршрута.');
+        return;
+      }
+      const postId = String(args[2] || '');
+      const expectedPostId = session.route[session.nextRouteIndex];
+      if (postId !== expectedPostId) {
+        message(player, 'Отметь следующий пост маршрута по порядку.');
+        return;
+      }
+      const post = agencyOperationsManager.post(postId);
+      if (!post || distanceSquared(player.position, post.position) > 20 * 20) {
+        message(player, 'Подойди к следующему посту на расстояние до 20 м.');
+        return;
+      }
+      session.nextRouteIndex += 1;
+      const nextPostId = session.route[session.nextRouteIndex];
+      if (nextPostId) {
+        const nextPost = agencyOperationsManager.post(nextPostId);
+        setAgencyWaypoint(player, nextPost.position);
+        message(player, `Пост «${post.name}» отмечен. Следующая точка добавлена в GPS.`);
+      } else {
+        message(player, `Последний пост «${post.name}» отмечен. Вернись к нему и заверши маршрут после 5 минут.`);
+      }
+      return;
+    }
+    if (subAction === 'complete' && args.length === 2) {
+      if (!session || session.activity !== 'patrol' ||
+          session.factionId !== 'army') {
+        message(player, 'У тебя нет активного патрульного маршрута.');
+        return;
+      }
+      if (session.nextRouteIndex !== session.route.length ||
+          now - session.startedAt < 5 * 60 * 1000 ||
+          !player.vehicle || player.seat !== -1) {
+        message(player, 'Отметь весь маршрут, отработай не менее 5 минут и оставайся за рулём.');
+        return;
+      }
+      const finalPost = agencyOperationsManager.post(
+        session.route[session.route.length - 1]
+      );
+      if (!finalPost ||
+          distanceSquared(player.position, finalPost.position) > 20 * 20) {
+        message(player, 'Заверши маршрут у последнего поста.');
+        return;
+      }
+      finishAgencyDuty(player, details, 'patrol');
+      message(player, 'Патрульный маршрут ВС РФ завершён.');
+      return;
+    }
+    if (subAction === 'cancel' && args.length === 2) {
+      const cancelled = finishAgencyDuty(player, details, 'patrol');
+      if (cancelled) message(player, 'Патрульное задание отменено без зачёта.');
+      return;
+    }
+    message(player, 'Использование: /army patrol start|checkpoint <ID поста>|complete|cancel.');
+    return;
+  }
+
+  if (action === 'range') {
+    if (subAction === 'start' && args.length === 2) {
+      const post = agencyOperationsManager.postsFor('army')
+        .find((entry) => entry.type === 'range' &&
+          distanceSquared(player.position, entry.position) <= 25 * 25);
+      if (!post) {
+        message(player, 'Подойди к настроенному стрельбищу ВС РФ.');
+        return;
+      }
+      if (!(agencyPracticeRangeObjects.get(post.id) || []).length) {
+        message(player, 'Мишени стрельбища не созданы. Сообщи администратору.');
+        return;
+      }
+      if (!beginAgencyDuty(player, details, {
+        activity: 'range',
+        postId: post.id,
+        shots: 0,
+        hits: 0
+      })) return;
+      message(player, 'Тренировка началась. Стреляй по мишеням и заверши /army range finish.');
+      return;
+    }
+    if (subAction === 'finish' && args.length === 2) {
+      if (!session || session.activity !== 'range' ||
+          session.factionId !== 'army') {
+        message(player, 'У тебя нет активной тренировки на стрельбище.');
+        return;
+      }
+      const post = agencyOperationsManager.post(session.postId);
+      if (!post || distanceSquared(player.position, post.position) > 40 * 40 ||
+          now - session.startedAt < 30 * 1000 || session.shots < 5) {
+        message(player, 'Останься у стрельбища; нужны 30 секунд и минимум 5 выстрелов.');
+        return;
+      }
+      finishAgencyDuty(player, details, 'range');
+      const accuracy = Math.round(session.hits / session.shots * 100);
+      message(player, `Тренировка завершена: попадания ${session.hits}/${session.shots} (${accuracy}%).`);
+      return;
+    }
+    if (subAction === 'cancel' && args.length === 2) {
+      const cancelled = finishAgencyDuty(player, details, 'range');
+      if (cancelled) message(player, 'Тренировка отменена без зачёта.');
+      return;
+    }
+    message(player, 'Использование: /army range start|finish|cancel у стрельбища.');
+    return;
+  }
+
+  message(player, 'Команды ВС РФ: /army guard, /army patrol, /army range; поставки — /supply.');
+}
+
+function handleRosgvardiyaPostCommand(player, args) {
+  if (!requireCharacter(player)) return;
+  const details = factionMemberDetails(player);
+  if (!details || details.membership.id !== 'rosgvardiya') {
+    message(player, 'Постовую службу могут выполнять только сотрудники Росгвардии.');
+    return;
+  }
+  if (player.dimension !== 0) {
+    message(player, 'Постовая служба доступна только в обычном игровом мире.');
+    return;
+  }
+  const action = String(args[1] || '').toLowerCase();
+  if (action === 'start' && args.length === 3) {
+    const post = agencyOperationsManager.post(String(args[2] || ''));
+    if (!post || post.factionId !== 'rosgvardiya') {
+      message(player, 'Пост Росгвардии не найден. Посмотри список командой /rosgvardiya posts.');
+      return;
+    }
+    if (distanceSquared(player.position, post.position) > 20 * 20) {
+      message(player, 'Подойди к выбранному посту на расстояние до 20 м.');
+      return;
+    }
+    if (!beginAgencyDuty(player, details, {
+      activity: 'guard',
+      postId: post.id
+    })) return;
+    message(player, `Дежурство «${post.name}» (${post.type}) началось; минимум 5 минут на посту.`);
+    return;
+  }
+  if (action === 'finish' && args.length === 2) {
+    const session = agencyDutySessions.get(details.staticId);
+    if (!session || session.factionId !== 'rosgvardiya' ||
+        session.activity !== 'guard') {
+      message(player, 'У тебя нет активного постового дежурства.');
+      return;
+    }
+    const post = agencyOperationsManager.post(session.postId);
+    if (!post || distanceSquared(player.position, post.position) > 20 * 20) {
+      message(player, 'Для завершения вернись на свой пост.');
+      return;
+    }
+    if (Date.now() - session.startedAt < 5 * 60 * 1000) {
+      message(player, 'Для завершения дежурства нужно отработать не менее 5 минут.');
+      return;
+    }
+    finishAgencyDuty(player, details, 'guard');
+    message(player, `Дежурство «${post.name}» завершено.`);
+    return;
+  }
+  if (action === 'cancel' && args.length === 2) {
+    const cancelled = finishAgencyDuty(player, details, 'guard');
+    if (cancelled) message(player, 'Постовое дежурство отменено без зачёта.');
+    return;
+  }
+  message(player, 'Использование: /rosgvardiya post start <ID поста>|finish|cancel.');
+}
+
+function requestJointDetentionSupport(player, args) {
+  if (!requireCharacter(player)) return;
+  const details = factionMemberDetails(player);
+  if (!details || details.membership.id !== 'rosgvardiya') {
+    message(player, 'Запрос совместного задержания доступен только сотрудникам Росгвардии.');
+    return;
+  }
+  const targetStaticId = String(args[1] || '');
+  if (!/^\d{3}-\d{3}$/.test(targetStaticId) || player.dimension !== 0) {
+    message(player, 'Использование: /rosgvardiya arrest-support <статик ID> рядом с разыскиваемым.');
+    return;
+  }
+  const target = findOnlinePlayerByStaticId(targetStaticId);
+  const suspect = target && target.player;
+  const character = suspect && characterFor(suspect);
+  const wanted = character && character.policeWanted;
+  const now = Date.now();
+  if (!suspect || suspect === player || !wanted ||
+      policeManager.remainingMs('wanted', targetStaticId, character, now) <= 0 ||
+      suspect.dimension !== 0 || suspect.vehicle ||
+      policeEscorts.has(targetStaticId) ||
+      policeDistanceSquared(player.position, suspect.position) > 4 * 4) {
+    message(player, 'Нужен находящийся рядом и не в транспорте разыскиваемый игрок.');
+    return;
+  }
+  const existing = jointDetentionRequests.get(targetStaticId);
+  if (existing && existing.expiresAt > now) {
+    message(player, `По этому задержанию уже запрошено подкрепление: ${existing.callId}.`);
+    return;
+  }
+  const call = createLawEnforcementCall(
+    player,
+    'police',
+    'interagency-support',
+    `Совместное задержание ${targetStaticId}: требуется участие УВД`,
+    { targetStaticId }
+  );
+  if (!call) return;
+  jointDetentionRequests.set(targetStaticId, {
+    rosgvardiyaStaticId: details.staticId,
+    callId: call.id,
+    expiresAt: now + 30 * 60 * 1000
+  });
+}
+
+function activeJointDetentionRequest(targetStaticId, now) {
+  const cached = jointDetentionRequests.get(targetStaticId);
+  if (cached && cached.expiresAt > now) return cached;
+  if (cached) jointDetentionRequests.delete(targetStaticId);
+
+  const call = lawEnforcementManager.callsFor('police', now).find((entry) =>
+    entry.type === 'interagency-support' &&
+    entry.targetStaticId === targetStaticId &&
+    entry.description.startsWith('Совместное задержание ')
+  );
+  if (!call) return null;
+  const request = {
+    rosgvardiyaStaticId: call.reporterStaticId,
+    callId: call.id,
+    expiresAt: call.expiresAt
+  };
+  jointDetentionRequests.set(targetStaticId, request);
+  return request;
+}
+
+function recordAgencyRangeShot(player, targetPosition, targetEntity) {
+  const details = factionMemberDetails(player);
+  if (!details || details.membership.id !== 'army') return;
+  const session = agencyDutySessions.get(details.staticId);
+  if (!session || session.activity !== 'range' ||
+      session.factionId !== 'army') return;
+  const post = agencyOperationsManager.post(session.postId);
+  if (!post || player.dimension !== 0 ||
+      distanceSquared(player.position, post.position) > 40 * 40) return;
+  session.shots += 1;
+  const targetId = targetEntity && typeof targetEntity === 'object'
+    ? targetEntity.id
+    : targetEntity;
+  const hitEntity = targetId !== undefined &&
+    agencyPracticeRangeTargets.get(targetId) === session.postId;
+  const hitPosition = isValidPosition(targetPosition) &&
+    (agencyPracticeRangeTargetPositions.get(session.postId) || [])
+      .some((position) => distanceSquared(targetPosition, position) <= 2.5 * 2.5);
+  if (hitEntity || hitPosition) {
+    session.hits += 1;
+  }
+}
+
+function handleAgencyAdminCommand(player, args) {
+  if (!requireCharacter(player)) return;
+  if (!adminIsAuthorized(player)) {
+    message(player, 'Команда доступна только администраторам.');
+    return;
+  }
+
+  const action = String(args[0] || '').toLowerCase();
+  if (action === 'post' && args.length >= 4) {
+    if (player.dimension !== 0 || !isValidPosition(player.position)) {
+      message(player, 'Пост можно настроить только в обычном игровом мире.');
+      return;
+    }
+    const factionId = factionIdFromInput(args[1]);
+    const type = String(args[2] || '').toLowerCase();
+    const name = args.slice(3).join(' ').trim();
+    const result = agencyOperationsManager.setPost(
+      factionId,
+      type,
+      name,
+      player.position,
+      Number(player.heading)
+    );
+    if (result.error) {
+      message(player, result.error === 'too-many-posts'
+        ? 'Достигнут лимит в 100 служебных постов.'
+        : 'Неверный тип поста или название. ВС РФ: base/range; Росгвардия: checkpoint/tower/headquarters.');
+      return;
+    }
+    if (type === 'range' && !spawnPracticeRangeTargets(result.post)) {
+      message(player, `Точка стрельбища «${name}» сохранена, но мишени создать не удалось.`);
+      return;
+    }
+    message(player, `Пост ${agencyFactionName(factionId)} «${result.post.name}» сохранён: ${formatPolicePosition(result.post.position)}.`);
+    return;
+  }
+
+  if (action === 'posts' && (args.length === 1 || args.length === 2)) {
+    const factionId = args.length === 2 ? factionIdFromInput(args[1]) : null;
+    if (args.length === 2 && !factionId) {
+      message(player, 'Укажи ID фракции army или rosgvardiya.');
+      return;
+    }
+    const posts = agencyOperationsManager.postsFor(factionId);
+    if (!posts.length) {
+      message(player, 'Служебные посты не настроены.');
+      return;
+    }
+    const labels = {
+      base: 'пост базы',
+      range: 'стрельбище',
+      checkpoint: 'КПП',
+      tower: 'вышка',
+      headquarters: 'штаб'
+    };
+    posts.forEach((post) => {
+      message(
+        player,
+        `${post.id}: ${agencyFactionName(post.factionId)} · ${labels[post.type]} «${post.name}» · ${formatPolicePosition(post.position)}.`
+      );
+    });
+    return;
+  }
+
+  if (action === 'remove-post' && args.length === 2) {
+    const result = agencyOperationsManager.removePost(String(args[1] || ''));
+    if (result.error) {
+      message(player, 'Пост не найден.');
+      return;
+    }
+    destroyPracticeRangeTargets(result.post.id);
+    for (const [staticId, duty] of agencyDutySessions) {
+      if (duty.postId !== result.post.id &&
+          !(duty.route && duty.route.includes(result.post.id))) continue;
+      agencyDutySessions.delete(staticId);
+      notifyOnlineFactionMember(staticId, 'Твоё задание отменено: служебный пост удалён администратором.');
+    }
+    message(player, `Пост «${result.post.name}» удалён.`);
+    return;
+  }
+
+  if (action === 'supply-hub' && args.length === 1) {
+    if (player.dimension !== 0 || !isValidPosition(player.position)) {
+      message(player, 'Точку можно настроить только в обычном игровом мире.');
+      return;
+    }
+    const result = agencyOperationsManager.setSupplyHub(player.position);
+    if (result.error) {
+      message(player, 'Не удалось сохранить точку загрузки ВС РФ.');
+      return;
+    }
+    message(player, `Точка загрузки ВС РФ сохранена: ${formatPolicePosition(result.position)}.`);
+    return;
+  }
+
+  if (action === 'depots' && args.length === 1) {
+    const supplyHub = agencyOperationsManager.supplyHub();
+    if (supplyHub) {
+      message(player, `Логистический пункт ВС РФ: ${formatPolicePosition(supplyHub)}.`);
+    }
+    const configured = Factions.FACTIONS
+      .map((faction) => ({
+        faction,
+        position: agencyOperationsManager.depot(faction.id)
+      }))
+      .filter((entry) => entry.position);
+    if (!configured.length) {
+      message(player, 'Точки ведомств не настроены.');
+      return;
+    }
+    configured.forEach(({ faction, position }) => {
+      message(player, `${faction.name} (${faction.id}): ${formatPolicePosition(position)}.`);
+    });
+    return;
+  }
+
+  if (action !== 'depot' || args.length !== 2) {
+    message(player, 'Использование: /agencyadmin depot <ID>, supply-hub, depots, post <фракция> <тип> <название>, posts [фракция], remove-post <ID>.');
+    return;
+  }
+  if (player.dimension !== 0 || !isValidPosition(player.position)) {
+    message(player, 'Точку можно настроить только в обычном игровом мире.');
+    return;
+  }
+
+  const factionId = factionIdFromInput(args[1]);
+  if (!factionId) {
+    message(player, 'Неизвестная фракция. Используй её ID, например army, fso или government.');
+    return;
+  }
+
+  const result = agencyOperationsManager.setDepot(factionId, player.position);
+  if (result.error) {
+    message(player, 'Для этой фракции нельзя настроить склад.');
+    return;
+  }
+  message(player, `Точка ${agencyFactionName(factionId)} сохранена: ${formatPolicePosition(result.position)}.`);
+}
+
+function handleSupplyCommand(player, args) {
+  if (!requireCharacter(player)) return;
+  if (player.dimension !== 0) {
+    message(player, 'Снабжение доступно только в обычном игровом мире.');
+    return;
+  }
+
+  const details = factionMemberDetails(player);
+  if (!details ||
+      !AgencyOperations.SUPPLY_FACTION_IDS.includes(details.membership.id)) {
+    message(player, 'Снабжение доступно только сотрудникам ведомств.');
+    return;
+  }
+
+  const now = Date.now();
+  if (now - (agencyActionCooldowns.get(player.id) || 0) < 500) {
+    message(player, 'Подожди немного перед следующим действием.');
+    return;
+  }
+  agencyActionCooldowns.set(player.id, now);
+  const action = String(args[0] || '').toLowerCase();
+
+  if (action === 'request') {
+    if (!isSeniorAgencyMember(details)) {
+      message(player, 'Заказывать поставки может старший состав.');
+      return;
+    }
+    if (args.length !== 3) {
+      message(player, 'Использование: /supply request <medkit|armor_vest|pistol|carbine> <1–20>.');
+      return;
+    }
+    const result = agencyOperationsManager.requestSupply({
+      factionId: details.membership.id,
+      requesterStaticId: details.staticId,
+      itemId: String(args[1] || '').toLowerCase(),
+      quantity: Number(args[2])
+    }, now);
+    const errors = {
+      'invalid-request': 'Проверь предмет и количество: от 1 до 20.',
+      'supply-hub-not-set': 'Администратор ещё не настроил точку загрузки ВС РФ.',
+      'faction-depot-not-set': 'Для твоей фракции ещё не настроен склад.',
+      'too-many-orders': 'Сейчас слишком много активных заявок.'
+    };
+    if (result.error) {
+      message(player, errors[result.error] || 'Не удалось создать заявку.');
+      return;
+    }
+    const order = result.order;
+    message(player, `Заявка ${order.id} создана: ${AgencyOperations.SUPPLY_ITEMS[order.itemId]} × ${order.quantity}.`);
+    notifyAgencyFactionMembers(
+      'army',
+      `Новая заявка ${order.id}: ${agencyFactionName(order.factionId)}, ${AgencyOperations.SUPPLY_ITEMS[order.itemId]} × ${order.quantity}.`
+    );
+    return;
+  }
+
+  if (action === 'orders') {
+    if (details.membership.id !== 'army') {
+      message(player, 'Список поставок доступен только сотрудникам ВС РФ.');
+      return;
+    }
+    const orders = agencyOperationsManager.activeSupplyOrders(now);
+    if (!orders.length) {
+      message(player, 'Активных заявок на поставку нет.');
+      return;
+    }
+    orders.slice(0, 20).forEach((order) => {
+      const state = order.status === 'assigned'
+        ? `в рейсе у ${order.assignedStaticId}`
+        : 'ожидает экипаж';
+      message(
+        player,
+        `${order.id}: ${agencyFactionName(order.factionId)} · ${AgencyOperations.SUPPLY_ITEMS[order.itemId]} × ${order.quantity} · ${state}.`
+      );
+    });
+    return;
+  }
+
+  if (action === 'accept' || action === 'deliver') {
+    if (details.membership.id !== 'army') {
+      message(player, 'Поставки выполняют только сотрудники ВС РФ.');
+      return;
+    }
+    if (args.length !== 2 || !player.vehicle) {
+      message(player, `Использование: /supply ${action} <ID заявки>; нужно находиться в автомобиле.`);
+      return;
+    }
+    const orderId = String(args[1] || '');
+    if (action === 'accept') {
+      const result = agencyOperationsManager.acceptSupplyOrder(
+        orderId,
+        details.staticId,
+        player.position,
+        Boolean(player.vehicle),
+        now
+      );
+      const errors = {
+        'invalid-request': 'Не удалось принять заявку.',
+        'supply-hub-not-set': 'Точка загрузки ВС РФ не настроена.',
+        'not-at-supply-hub': 'Прими груз на логистическом пункте ВС РФ.'
+      };
+      if (result.error) {
+        message(player, errors[result.error] || 'Заявка уже закрыта или принята другим сотрудником.');
+        return;
+      }
+      setAgencyWaypoint(player, result.order.destination);
+      message(player, `Заявка ${orderId} принята. Доставь груз на склад ${agencyFactionName(result.order.factionId)}; маршрут отмечен на GPS.`);
+      return;
+    }
+
+    const order = agencyOperationsManager.supplyOrder(orderId);
+    if (!order) {
+      message(player, 'Заявка не найдена.');
+      return;
+    }
+    const result = agencyOperationsManager.completeSupplyOrder(
+      orderId,
+      details.staticId,
+      player.position,
+      Boolean(player.vehicle),
+      now
+    );
+    const errors = {
+      'order-not-assigned': 'Заявка не находится в активном рейсе.',
+      'not-assigned-to-you': 'Этот рейс закреплён за другим сотрудником.',
+      'order-expired': 'Срок рейса истёк; заявка снова доступна в общем списке.',
+      'delivery-too-fast': 'Слишком рано завершать рейс; пройди маршрут до склада.',
+      'not-at-faction-depot': 'Ты ещё не прибыл на склад ведомства.',
+      'warehouse-capacity': 'На складе нет места для этого груза.'
+    };
+    if (result.error) {
+      message(player, errors[result.error] || 'Не удалось подтвердить доставку.');
+      return;
+    }
+    message(player, `Поставка доставлена на склад ${agencyFactionName(order.factionId)}.`);
+    notifyAgencyFactionMembers(
+      order.factionId,
+      `Заявка ${order.id} доставлена. На складе: ${AgencyOperations.SUPPLY_ITEMS[order.itemId]} × ${result.stock[order.itemId]}.`
+    );
+    return;
+  }
+
+  if (action === 'cancel') {
+    if (args.length !== 2 || !isSeniorAgencyMember(details)) {
+      message(player, 'Использование: /supply cancel <ID заявки> (старший состав).');
+      return;
+    }
+    const order = agencyOperationsManager.supplyOrder(String(args[1] || ''));
+    if (!order || order.factionId !== details.membership.id) {
+      message(player, 'Заявка не найдена в твоём ведомстве.');
+      return;
+    }
+    const result = agencyOperationsManager.cancelSupplyOrder(order.id, details.staticId);
+    if (result.error) {
+      message(player, 'Отменить можно только свою заявку, пока её не принял экипаж.');
+      return;
+    }
+    message(player, `Заявка ${order.id} отменена.`);
+    return;
+  }
+
+  if (action === 'stock') {
+    const stock = agencyOperationsManager.stock(details.membership.id);
+    const list = Object.keys(AgencyOperations.SUPPLY_ITEMS)
+      .map((itemId) => `${AgencyOperations.SUPPLY_ITEMS[itemId]}: ${stock[itemId] || 0}`)
+      .join(' · ');
+    message(player, `Склад ${details.membership.name}: ${list}.`);
+    return;
+  }
+
+  if (action === 'take') {
+    if (args.length !== 3) {
+      message(player, 'Использование: /supply take <medkit|armor_vest|pistol|carbine> <1–20>.');
+      return;
+    }
+    const itemId = String(args[1] || '').toLowerCase();
+    const quantity = Number(args[2]);
+    if ((itemId === 'pistol' || itemId === 'carbine') &&
+        !isSeniorAgencyMember(details)) {
+      message(player, 'Оружие со склада выдаёт только старший состав.');
+      return;
+    }
+    const depot = agencyOperationsManager.depot(details.membership.id);
+    if (!depot) {
+      message(player, 'Склад твоего ведомства ещё не настроен.');
+      return;
+    }
+    if (distanceSquared(player.position, depot) >
+        AgencyOperations.DEPOT_RADIUS_METERS * AgencyOperations.DEPOT_RADIUS_METERS) {
+      message(player, 'Подойди к складу своего ведомства.');
+      return;
+    }
+    const character = details.character;
+    const inventory = ensureCharacterInventory(character);
+    const added = Inventory.addItems(inventory, itemId, quantity);
+    if (added.error) {
+      message(player, inventoryActionError(added.error));
+      return;
+    }
+    const withdrawal = agencyOperationsManager.withdrawStock(
+      details.membership.id,
+      itemId,
+      quantity
+    );
+    if (withdrawal.error) {
+      message(player, withdrawal.error === 'not-enough-stock'
+        ? 'На складе недостаточно этого предмета.'
+        : 'Не удалось выдать предмет со склада.');
+      return;
+    }
+
+    const previousInventory = character.inventory;
+    character.inventory = added.inventory;
+    try {
+      saveAccounts();
+    } catch (error) {
+      character.inventory = previousInventory;
+      try {
+        agencyOperationsManager.restoreStock(details.membership.id, itemId, quantity);
+      } catch (restoreError) {
+        console.error('[RageRP agency operations] Could not restore stock after inventory save failure:', restoreError);
+      }
+      console.error('[RageRP agency operations] Could not save a warehouse withdrawal:', error);
+      message(player, 'Не удалось сохранить инвентарь; выдача отменена.');
+      return;
+    }
+
+    player.call('ragerp:inventory:update', [JSON.stringify(inventoryStateFor(player))]);
+    updateHud(player);
+    message(player, `Со склада выдано: ${AgencyOperations.SUPPLY_ITEMS[itemId]} × ${quantity}.`);
+    return;
+  }
+
+  message(player, 'Команды снабжения: /supply request, /supply orders, /supply accept, /supply deliver, /supply stock, /supply take, /supply cancel.');
+}
+
+function canRequestFsoEscort(details) {
+  return Boolean(details &&
+    details.membership.id === 'government' &&
+    details.rank &&
+    ['government_03', 'government_04', 'government_05', 'government_07']
+      .includes(details.rank.id));
+}
+
+function handleSpeccomCommand(player, args) {
+  if (!requireCharacter(player)) return;
+  if (player.dimension !== 0) {
+    message(player, 'Спецсвязь доступна только в обычном игровом мире.');
+    return;
+  }
+
+  const details = factionMemberDetails(player);
+  if (!canRequestFsoEscort(details)) {
+    message(player, 'Запрашивать сопровождение через спецсвязь могут министр, заместитель министра, заместитель губернатора и губернатор.');
+    return;
+  }
+  const action = String(args[0] || '').toLowerCase();
+  const now = Date.now();
+
+  if (action === 'escort') {
+    if (args.length !== 1) {
+      message(player, 'Использование: /speccom escort.');
+      return;
+    }
+    const result = agencyOperationsManager.requestEscort({
+      vipStaticId: details.staticId,
+      vipPosition: player.position
+    }, now);
+    const errors = {
+      'government-depot-not-set': 'Точка Правительства не настроена администратором.',
+      'vip-already-at-destination': 'Представитель уже находится у точки назначения.',
+      'escort-already-active': 'Для этого представителя уже есть активное задание.',
+      'too-many-escorts': 'Сейчас слишком много активных сопровождений.'
+    };
+    if (result.error) {
+      message(player, errors[result.error] || 'Не удалось создать задание сопровождения.');
+      return;
+    }
+    const name = `${details.character.firstName || ''} ${details.character.lastName || ''}`.trim() ||
+      details.staticId;
+    message(player, `Запрос ${result.escort.id} отправлен ФСО через спецсвязь.`);
+    notifyAgencyFactionMembers(
+      'fso',
+      `СПЕЦСВЯЗЬ: ${name} (${details.staticId}) запросил сопровождение до Правительства. Заявка ${result.escort.id}; /fso requests.`
+    );
+    return;
+  }
+
+  if (action === 'status') {
+    if (args.length !== 1) {
+      message(player, 'Использование: /speccom status.');
+      return;
+    }
+    const escorts = agencyOperationsManager.escortsFor(details.staticId, now);
+    if (!escorts.length) {
+      message(player, 'У тебя нет активных запросов на сопровождение.');
+      return;
+    }
+    escorts.forEach((escort) => {
+      const state = escort.status === 'pending' ? 'ожидает принятия ФСО' : 'выполняется';
+      message(player, `${escort.id}: ${state}; пункт назначения — Правительство.`);
+    });
+    return;
+  }
+
+  if (action === 'cancel') {
+    if (args.length !== 2) {
+      message(player, 'Использование: /speccom cancel <ID заявки>.');
+      return;
+    }
+    const escortId = String(args[1] || '');
+    const result = agencyOperationsManager.cancelEscort(escortId, details.staticId);
+    if (result.error) {
+      message(player, 'Отменить можно только свой открытый запрос.');
+      return;
+    }
+    message(player, `Запрос сопровождения ${escortId} отменён.`);
+    if (result.escort.officerStaticId) {
+      notifyOnlineFactionMember(result.escort.officerStaticId, `Запрос сопровождения ${escortId} отменён.`);
+    } else {
+      notifyAgencyFactionMembers('fso', `СПЕЦСВЯЗЬ: запрос сопровождения ${escortId} отменён заявителем.`);
+    }
+    return;
+  }
+
+  message(player, 'Спецсвязь: /speccom escort — запросить сопровождение; /speccom status — проверить запрос; /speccom cancel <ID> — отменить его.');
+}
+
+function handleFsoCommand(player, args) {
+  if (!requireCharacter(player)) return;
+  if (player.dimension !== 0) {
+    message(player, 'Задание ФСО доступно только в обычном игровом мире.');
+    return;
+  }
+
+  const details = factionMemberDetails(player);
+  if (!details || details.membership.id !== 'fso') {
+    message(player, 'Команда доступна только сотрудникам ФСО.');
+    return;
+  }
+  const action = String(args[0] || '').toLowerCase();
+  const now = Date.now();
+
+  if (action === 'requests') {
+    const requests = agencyOperationsManager.pendingEscorts(now);
+    if (!requests.length) {
+      message(player, 'В спецсвязи нет ожидающих запросов сопровождения.');
+      return;
+    }
+    requests.forEach((escort) => {
+      const vip = findOnlinePlayerByStaticId(escort.vipStaticId);
+      const name = vip
+        ? vip.name
+        : escort.vipStaticId;
+      message(player, `${escort.id}: ${name} (${escort.vipStaticId}) запрашивает сопровождение; /fso accept ${escort.id}.`);
+    });
+    return;
+  }
+
+  if (action === 'status') {
+    const escorts = [
+      ...agencyOperationsManager.pendingEscorts(now),
+      ...agencyOperationsManager.escortsFor(details.staticId, now)
+    ];
+    if (!escorts.length) {
+      message(player, 'Активных заданий сопровождения нет.');
+      return;
+    }
+    escorts.forEach((escort) => {
+      const state = escort.status === 'pending'
+        ? 'ожидает принятия ФСО'
+        : `выполняется, сотрудник ФСО ${escort.officerStaticId}`;
+      message(player, `${escort.id}: представитель ${escort.vipStaticId}, ${state}; пункт назначения — Правительство.`);
+    });
+    return;
+  }
+
+  if (action === 'accept') {
+    if (!isSeniorAgencyMember(details)) {
+      message(player, 'Принять сопровождение может старший состав ФСО.');
+      return;
+    }
+    if (args.length !== 2 || !/^[a-f0-9]{24}$/i.test(String(args[1] || ''))) {
+      message(player, 'Использование: /fso accept <ID заявки>.');
+      return;
+    }
+    const escort = agencyOperationsManager.pendingEscorts(now)
+      .find((entry) => entry.id === args[1]);
+    if (!escort) {
+      message(player, 'Запрос не найден или уже принят другим сотрудником ФСО.');
+      return;
+    }
+    const vip = findOnlinePlayerByStaticId(escort.vipStaticId);
+    if (!vip || !vip.player || vip.player.dimension !== player.dimension) {
+      message(player, 'Заявитель должен быть в сети и в том же игровом мире.');
+      return;
+    }
+    const result = agencyOperationsManager.acceptEscort(
+      escort.id,
+      details.staticId,
+      vip.player.position,
+      now
+    );
+    if (result.error) {
+      message(player, 'Запрос уже истёк или принят другим сотрудником ФСО.');
+      return;
+    }
+    setAgencyWaypoint(player, result.escort.destination);
+    setAgencyWaypoint(vip.player, result.escort.destination);
+    message(player, `Ты принял запрос сопровождения ${escort.id}. Маршрут отмечен на GPS.`);
+    message(vip.player, `ФСО приняла запрос ${escort.id}. Сотрудник ${details.character.firstName} ${details.character.lastName} выехал; маршрут отмечен на GPS.`);
+    return;
+  }
+
+  if (action === 'complete' || action === 'cancel') {
+    if (args.length !== 2) {
+      message(player, `Использование: /fso ${action} <ID задания>.`);
+      return;
+    }
+    const escortId = String(args[1] || '');
+    if (action === 'cancel') {
+      const result = agencyOperationsManager.cancelEscort(escortId, details.staticId);
+      if (result.error) {
+        message(player, 'Отменить можно только принятое тобой открытое сопровождение.');
+        return;
+      }
+      if (result.escort.officerStaticId) {
+        notifyOnlineFactionMember(result.escort.officerStaticId, `Сопровождение ${escortId} отменено.`);
+      }
+      notifyOnlineFactionMember(result.escort.vipStaticId, `Сопровождение ${escortId} отменено.`);
+      return;
+    }
+
+    const escort = agencyOperationsManager.escortsFor(details.staticId, now)
+      .find((entry) => entry.id === escortId);
+    if (!escort || escort.status !== 'active') {
+      message(player, 'Активное задание сопровождения не найдено.');
+      return;
+    }
+    const vip = findOnlinePlayerByStaticId(escort.vipStaticId);
+    if (!vip || !vip.player || vip.player.dimension !== player.dimension) {
+      message(player, 'Представитель должен быть в сети и в том же игровом мире.');
+      return;
+    }
+    const result = agencyOperationsManager.completeEscort(
+      escort.id,
+      details.staticId,
+      escort.vipStaticId,
+      player.position,
+      vip.player.position,
+      now
+    );
+    if (result.error) {
+      const errorMessage = result.error === 'not-at-destination'
+        ? 'Для завершения оба должны прибыть к точке Правительства и находиться рядом.'
+        : result.error === 'escort-too-fast'
+          ? 'Слишком рано завершать сопровождение; доставь представителя по маршруту.'
+          : 'Не удалось завершить задание сопровождения.';
+      message(player, errorMessage);
+      return;
+    }
+    message(player, `Сопровождение ${escort.id} завершено.`);
+    message(vip.player, 'Сопровождение завершено. Спасибо за сотрудничество.');
+    return;
+  }
+
+  message(player, 'Команды ФСО: /fso requests, /fso accept <ID>, /fso complete <ID>, /fso status, /fso cancel <ID>.');
 }
 
 function handleMchsCommand(player, args) {
@@ -4436,9 +6369,10 @@ function requireCharacter(player) {
 
 function sendStats(player, character) {
   const account = getAccount(player);
+  const faction = factionManager.membership(character, 'faction');
   message(player, `${character.firstName} ${character.lastName}, ${character.age} лет`);
   message(player, `Статик ID: ${account.staticId}`);
-  message(player, `Фракция: ${character.faction || 'Без фракции'}; работа: ${character.job}`);
+  message(player, `Фракция: ${faction ? faction.name : 'Без фракции'}; работа: ${character.job}`);
   message(player, `Репутация: ${Reputation.scoreFor(character)}/${Reputation.MAX_REPUTATION}`);
   message(player, `Наличные: ${formatMoney(character.cash)}; банк: ${formatMoney(character.bank)}`);
 }
@@ -5620,12 +7554,52 @@ function handleCommand(player, command) {
   }
 
   if (name === 'call') {
-    handleMchsCall(player, args);
+    handleEmergencyCall(player, args);
     return;
   }
 
   if (name === 'police') {
     handlePoliceCommand(player, args);
+    return;
+  }
+
+  if (name === 'uvd') {
+    handlePoliceCommand(player, args);
+    return;
+  }
+
+  if (name === 'gibdd' || name === 'fsb' || name === 'rosgvardiya') {
+    handleLawEnforcementCommand(player, args, name);
+    return;
+  }
+
+  if (name === 'army') {
+    handleArmyCommand(player, args);
+    return;
+  }
+
+  if (name === 'support') {
+    handleInteragencySupportCommand(player, args);
+    return;
+  }
+
+  if (name === 'supply') {
+    handleSupplyCommand(player, args);
+    return;
+  }
+
+  if (name === 'fso') {
+    handleFsoCommand(player, args);
+    return;
+  }
+
+  if (name === 'speccom') {
+    handleSpeccomCommand(player, args);
+    return;
+  }
+
+  if (name === 'agencyadmin') {
+    handleAgencyAdminCommand(player, args);
     return;
   }
 
@@ -7976,6 +9950,10 @@ mp.events.add('playerCommand', (player, command) => {
   }
 });
 
+mp.events.add('playerWeaponShot', (player, targetPosition, targetEntity) => {
+  recordAgencyRangeShot(player, targetPosition, targetEntity);
+});
+
 mp.events.add('ragerp:hud:answer', (player, notificationId, accepted) => {
   const notification = hudNotifications.get(player.id);
   if (!notification || notification.id !== String(notificationId) ||
@@ -8323,6 +10301,38 @@ mp.events.add('playerQuit', (player) => {
   const account = getAccount(player);
   if (account) {
     const staticId = ensureStaticId(account);
+    agencyActionCooldowns.delete(player.id);
+    agencyDutySessions.delete(staticId);
+    jointDetentionRequests.forEach((request, suspectStaticId) => {
+      if (request.rosgvardiyaStaticId === staticId ||
+          suspectStaticId === staticId) {
+        jointDetentionRequests.delete(suspectStaticId);
+      }
+    });
+    try {
+      const released = agencyOperationsManager.releaseAssignmentsFor(staticId);
+      released.reopenedEscorts.forEach((escort) => {
+        notifyOnlineFactionMember(
+          escort.vipStaticId,
+          `Сотрудник ФСО отключился; запрос ${escort.id} возвращён в очередь. ФСО назначит другого сотрудника.`
+        );
+      });
+      released.cancelledEscorts.forEach((escort) => {
+        if (escort.officerStaticId) {
+          notifyOnlineFactionMember(
+            escort.officerStaticId,
+            `Сопровождение ${escort.id} отменено: заявитель отключился.`
+          );
+        } else {
+          notifyAgencyFactionMembers(
+            'fso',
+            `СПЕЦСВЯЗЬ: заявитель отключился; запрос сопровождения ${escort.id} отменён.`
+          );
+        }
+      });
+    } catch (error) {
+      console.error('[RageRP agency operations] Could not release disconnected assignments:', error);
+    }
     if (account.character) {
       policeStateChanged = policeManager.pauseCharacter(
         staticId,
@@ -8332,6 +10342,20 @@ mp.events.add('playerQuit', (player) => {
     }
     cleanupPoliceEscortsForPlayer(staticId);
     policeManager.releaseOfficer(staticId);
+    try {
+      const reopenedCalls = lawEnforcementManager.releaseAssignmentsFor(
+        staticId,
+        Date.now()
+      );
+      reopenedCalls.forEach((call) => {
+        notifyAgencyFactionMembers(
+          call.factionId,
+          `Сотрудник ${staticId} отключился; вызов ${call.id} возвращён в очередь.`
+        );
+      });
+    } catch (error) {
+      console.error('[RageRP law enforcement] Could not release disconnected assignments:', error);
+    }
   }
   if (account && account.character) {
     Admin.recordLog('auth_logs', 'player_disconnected', null,
@@ -8458,6 +10482,42 @@ mp.events.add('playerQuit', (player) => {
   if (taxiCallsChanged) broadcastTaxiCalls();
   console.log(`[RageRP] ${player.name} disconnected.`);
 });
+
+agencyOperationsManager.postsFor('army')
+  .filter((post) => post.type === 'range')
+  .forEach((post) => spawnPracticeRangeTargets(post));
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [staticId, duty] of agencyDutySessions) {
+    const online = findOnlinePlayerByStaticId(staticId);
+    const post = duty.postId
+      ? agencyOperationsManager.post(duty.postId)
+      : null;
+    let invalid = !online ||
+      now - duty.startedAt > 2 * 60 * 60 * 1000 ||
+      (online && !isFactionMember(online.player, duty.factionId));
+    if (!invalid && duty.activity === 'guard') {
+      invalid = !post ||
+        online.player.dimension !== 0 ||
+        distanceSquared(online.player.position, post.position) > 30 * 30;
+    } else if (!invalid && duty.activity === 'range') {
+      invalid = !post ||
+        online.player.dimension !== 0 ||
+        distanceSquared(online.player.position, post.position) > 40 * 40;
+    } else if (!invalid && duty.activity === 'patrol') {
+      invalid = duty.route.some((postId) => !agencyOperationsManager.post(postId));
+    }
+    if (!invalid) continue;
+    agencyDutySessions.delete(staticId);
+    if (online) {
+      message(online.player, 'Служебное задание отменено: ты покинул зону, сменил фракцию или истёк срок задания.');
+    }
+  }
+  jointDetentionRequests.forEach((request, suspectStaticId) => {
+    if (request.expiresAt <= now) jointDetentionRequests.delete(suspectStaticId);
+  });
+}, 15000);
 
 console.log('[RageRP] RP mechanics loaded.');
 

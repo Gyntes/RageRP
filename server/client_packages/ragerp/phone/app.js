@@ -537,11 +537,11 @@
       return `<article class="card vehicle-card">
         <div class="vehicle-symbol">◈</div>
         <div class="card-title">${escapeHtml(ownedVehicle.name || 'Личный автомобиль')}</div>
-        <div class="card-subtitle">${escapeHtml(ownedVehicle.model || '2103')} · ${ownedVehicle.isOut ? 'в городе' : 'в гараже'}</div>
+        <div class="card-subtitle">${escapeHtml(ownedVehicle.model || '2103')} · ${ownedVehicle.impounded ? 'на спецстоянке ГИБДД' : ownedVehicle.isOut ? 'в городе' : 'в гараже'}</div>
         <div class="vehicle-plate">${escapeHtml(`${ownedVehicle.plate || '---'} ${ownedVehicle.region || ''}`.trim())}</div>
         <button class="button primary vehicle-button" data-action="owned-vehicle"
-          data-vehicle-id="${escapeHtml(ownedVehicle.vehicleId)}" type="button">
-          ${ownedVehicle.isOut ? 'Переспавнить автомобиль' : 'Вызвать автомобиль'}
+          data-vehicle-id="${escapeHtml(ownedVehicle.vehicleId)}" type="button"${ownedVehicle.impounded ? ' disabled' : ''}>
+          ${ownedVehicle.impounded ? 'На спецстоянке ГИБДД' : ownedVehicle.isOut ? 'Переспавнить автомобиль' : 'Вызвать автомобиль'}
         </button>
       </article>
       <p class="section-title">Доступ: ${escapeHtml(ownedVehicle.name || 'ВАЗ-2106')}</p>
@@ -552,10 +552,10 @@
       <article class="card vehicle-card">
         <div class="vehicle-symbol">◈</div>
         <div class="card-title">${escapeHtml(vehicle.name || 'Компактный автомобиль')}</div>
-        <div class="card-subtitle">${escapeHtml(vehicle.model || 'blista')} · ${vehicle.isOut ? 'уже в городе' : 'в гараже'}</div>
+        <div class="card-subtitle">${escapeHtml(vehicle.model || 'blista')} · ${vehicle.impounded ? 'на спецстоянке ГИБДД' : vehicle.isOut ? 'уже в городе' : 'в гараже'}</div>
         <div class="vehicle-plate">${escapeHtml(`${vehicle.plate || '---'} ${vehicle.region || ''}`.trim())}</div>
-        <button class="button primary vehicle-button" data-action="starter-vehicle" type="button">
-          ${vehicle.isOut ? 'Переспавнить машину' : 'Вызвать машину'}
+        <button class="button primary vehicle-button" data-action="starter-vehicle" type="button"${vehicle.impounded ? ' disabled' : ''}>
+          ${vehicle.impounded ? 'На спецстоянке ГИБДД' : vehicle.isOut ? 'Переспавнить машину' : 'Вызвать машину'}
         </button>
       </article>
       <div class="notice">Автомобиль закреплён за персонажем. Ключи доступа не меняют владельца и хранятся на аккаунте.</div>
@@ -689,7 +689,7 @@
       <button class="military-document-entry card police-id-entry" data-action="open-police-id" type="button">
         <span class="military-document-entry-icon police-id-entry-icon">${documentIconSvg('police')}</span>
         <span class="military-document-entry-copy">
-          <strong>Служебное удостоверение МВД</strong>
+          <strong>Служебное удостоверение УВД</strong>
           <small>Старший сержант полиции</small>
         </span>
         <span class="status-badge">Выдано</span>
@@ -801,7 +801,7 @@
         <header class="prisoner-file-topline">
           <div class="prisoner-file-meta">
             <div><span>Орган:</span><strong>—</strong></div>
-            <div><span>ФСИН / МВД:</span><strong>—</strong></div>
+            <div><span>ФСИН / УВД:</span><strong>—</strong></div>
             <div><span>Место заключения:</span><strong>—</strong></div>
             <div><span>УК №:</span><strong>—</strong></div>
           </div>
@@ -1093,7 +1093,7 @@
     const fullName = String([firstName, lastName].filter(Boolean).join(' ') || state.name || '—')
       .toLocaleUpperCase('ru-RU');
     const staticId = validStaticId(state.staticId);
-    const personalNumber = `МВД-${staticId || '—'}`;
+    const personalNumber = `УВД-${staticId || '—'}`;
 
     return `<button class="police-id-close" data-close-police-id type="button" aria-label="Закрыть служебное удостоверение">×</button>
       <div class="police-id-spread">
@@ -1106,14 +1106,14 @@
             <svg viewBox="0 0 100 64"><path d="M50 6 57 23 76 16 69 31 94 32 72 41 80 54 57 47 50 61 43 47 20 54 28 41 6 32 31 31 24 16 43 23z"></path><circle cx="50" cy="34" r="11"></circle></svg>
           </div>
           <div class="police-id-front-title">
-            <h2>МВД РОССИИ</h2>
+            <h2>УВД РОССИИ</h2>
             <span>Личный №:</span>
             <strong>${escapeHtml(personalNumber)}</strong>
           </div>
           <div class="police-id-issued"><span>Выдано:</span><strong>${formatDocumentDate(Date.now())}</strong></div>
         </section>
         <section class="police-id-page police-id-back">
-          <header>ГЛАВНОЕ УПРАВЛЕНИЕ МВД РОССИИ<br>ПО ГОРОДУ ТУЛЕ И ТУЛЬСКОЙ ОБЛАСТИ</header>
+          <header>ГЛАВНОЕ УПРАВЛЕНИЕ УВД<br>ПО ГОРОДУ ТУЛЕ И ТУЛЬСКОЙ ОБЛАСТИ</header>
           <p>УПРАВЛЕНИЕ ВНУТРЕННИХ ДЕЛ ПО Г. ТУЛЕ</p>
           <div class="police-id-document-number">СЛУЖЕБНОЕ УДОСТОВЕРЕНИЕ № ${escapeHtml(personalNumber)}</div>
           <span class="police-id-rank">Старший сержант полиции</span>
@@ -1123,8 +1123,8 @@
           <svg class="police-id-barcode" viewBox="0 0 34 86" aria-hidden="true">
             <path d="M2 2h2v68H2zM6 2h1v68H6zM9 2h3v68H9zM14 2h1v68h-1zM17 2h2v68h-2zM21 2h1v68h-1zM24 2h3v68h-3zM29 2h1v68h-1zM32 2h1v68h-1z"></path>
           </svg>
-          <div class="police-id-seal" aria-label="Печать МВД России">
-            <span>МВД РОССИИ</span>
+          <div class="police-id-seal" aria-label="Печать УВД">
+            <span>УВД</span>
             <strong>★</strong>
             <small>ТУЛА</small>
           </div>

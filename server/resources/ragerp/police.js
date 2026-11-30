@@ -268,6 +268,38 @@ class PoliceManager {
     return { wanted: Object.assign({}, character.policeWanted) };
   }
 
+  setWarrant(staticId, character, warrant, now) {
+    const currentTime = Number.isFinite(now) ? now : Date.now();
+    const request = warrant || {};
+    if (!STATIC_ID_PATTERN.test(String(staticId || '')) ||
+        !isRecord(character) || character.policeCustody ||
+        !CALL_ID_PATTERN.test(String(request.caseId || '')) ||
+        !VEHICLE_ID_PATTERN.test(String(request.vehicleId || '')) ||
+        !STATIC_ID_PATTERN.test(String(request.issuedBy || '')) ||
+        typeof request.reason !== 'string' ||
+        request.reason.trim().length < 3 ||
+        request.reason.trim().length > 200) {
+      return { error: 'invalid-request' };
+    }
+
+    if (character.policeWanted &&
+        this.remainingMs('wanted', staticId, character, currentTime) > 0) {
+      return { error: 'already-wanted' };
+    }
+
+    character.policeWanted = {
+      caseId: request.caseId,
+      vehicleId: request.vehicleId,
+      reason: 'fsb-warrant',
+      details: request.reason.trim(),
+      issuedBy: request.issuedBy,
+      createdAt: currentTime,
+      remainingMs: this.wantedDurationMs
+    };
+    this.startTimer('wanted', staticId, character, currentTime);
+    return { wanted: Object.assign({}, character.policeWanted) };
+  }
+
   startCustody(staticId, character, caseId, now) {
     const currentTime = Number.isFinite(now) ? now : Date.now();
     if (!STATIC_ID_PATTERN.test(String(staticId || '')) ||

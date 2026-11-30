@@ -113,3 +113,27 @@ test('dispatch assignment prevents another officer taking an accepted call', () 
   assert.equal(manager.resolveCall(call.id, 1000).id, call.id);
   assert.equal(manager.resolveCall(call.id, 1000), null);
 });
+
+test('FSB warrants use the existing wanted and custody timers', () => {
+  const manager = new PoliceManager();
+  const character = {};
+  const warrant = manager.setWarrant('123-456', character, {
+    caseId: 'a'.repeat(24),
+    vehicleId: 'b'.repeat(32),
+    issuedBy: '234-567',
+    reason: 'Основание для расследования'
+  }, 1000);
+
+  assert.equal(warrant.wanted.reason, 'fsb-warrant');
+  assert.equal(warrant.wanted.details, 'Основание для расследования');
+  assert.equal(manager.setWarrant('123-456', character, {
+    caseId: 'c'.repeat(24),
+    vehicleId: 'd'.repeat(32),
+    issuedBy: '234-567',
+    reason: 'Другой ордер'
+  }, 2000).error, 'already-wanted');
+
+  const custody = manager.startCustody('123-456', character, 'a'.repeat(24), 3000);
+  assert.equal(custody.custody.remainingMs, CUSTODY_DURATION_MS);
+  assert.equal(character.policeWanted, undefined);
+});

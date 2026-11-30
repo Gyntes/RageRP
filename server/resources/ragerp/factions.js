@@ -4,16 +4,18 @@ const path = require('path');
 
 const FACTIONS = Object.freeze([
   Object.freeze({ id: 'civilian', name: 'Гражданский', aliases: ['Civilian'] }),
-  Object.freeze({ id: 'police', name: 'МВД', aliases: ['Police', 'МВД'] }),
+  Object.freeze({ id: 'police', name: 'УВД', aliases: ['Police', 'МВД', 'УВД'] }),
   Object.freeze({ id: 'gibdd', name: 'ГИБДД', aliases: [] }),
   Object.freeze({ id: 'fsb', name: 'ФСБ', aliases: [] }),
+  Object.freeze({ id: 'rosgvardiya', name: 'Росгвардия (ФСВНГ)', aliases: ['Росгвардия', 'ФСВНГ', 'РГ'] }),
+  Object.freeze({ id: 'fso', name: 'ФСО', aliases: ['ФСО РФ'] }),
   Object.freeze({ id: 'fsin', name: 'ФСИН', aliases: [] }),
   Object.freeze({ id: 'mchs', name: 'МЧС', aliases: [] }),
   Object.freeze({ id: 'prosecutor', name: 'Прокуратура', aliases: [] }),
   Object.freeze({ id: 'investigative_committee', name: 'Следственный комитет', aliases: ['СК'] }),
   Object.freeze({ id: 'medical', name: 'Минздрав', aliases: ['Medical'] }),
   Object.freeze({ id: 'government', name: 'Правительство', aliases: ['Government'] }),
-  Object.freeze({ id: 'army', name: 'Армия', aliases: [] }),
+  Object.freeze({ id: 'army', name: 'ВС РФ', aliases: ['Армия', 'ВС РФ'] }),
   Object.freeze({ id: 'mechanic', name: 'Механики', aliases: ['Mechanic'] })
 ]);
 
@@ -28,6 +30,8 @@ const CRIME_RESTRICTED_FACTIONS = new Set([
   'police',
   'gibdd',
   'fsb',
+  'rosgvardiya',
+  'fso',
   'fsin',
   'mchs',
   'prosecutor',
@@ -125,10 +129,74 @@ const INVESTIGATIVE_COMMITTEE_RANK_NAMES = Object.freeze([
   'Генерал-полковник юстиции',
   'Генерал юстиции Российской Федерации'
 ]);
+const FSO_RANK_NAMES = Object.freeze([
+  'Сотрудник ФСО',
+  'Младший офицер ФСО',
+  'Офицер ФСО',
+  'Старший офицер ФСО',
+  'Капитан ФСО',
+  'Майор ФСО',
+  'Подполковник ФСО',
+  'Полковник ФСО',
+  'Директор ФСО'
+]);
+const GOVERNMENT_RANK_NAMES = Object.freeze([
+  'Сотрудник Правительства',
+  'Специалист Правительства',
+  'Министр',
+  'Заместитель министра',
+  'Заместитель губернатора',
+  'Руководитель департамента',
+  'Губернатор'
+]);
+const FSB_RANK_NAMES = Object.freeze([
+  'Стажёр ФСБ',
+  'Младший сотрудник ФСБ',
+  'Сотрудник ФСБ',
+  'Старший сотрудник ФСБ',
+  'Оперуполномоченный ФСБ',
+  'Старший оперуполномоченный ФСБ',
+  'Следователь ФСБ',
+  'Старший следователь ФСБ',
+  'Начальник отделения ФСБ',
+  'Заместитель начальника отдела ФСБ',
+  'Начальник отдела ФСБ',
+  'Заместитель начальника управления ФСБ',
+  'Начальник управления ФСБ',
+  'Полковник ФСБ',
+  'Генерал-майор ФСБ',
+  'Генерал-лейтенант ФСБ',
+  'Заместитель директора ФСБ',
+  'Директор ФСБ'
+]);
+const ROSGVARDIYA_RANK_NAMES = Object.freeze([
+  'Рядовой',
+  'Младший сержант',
+  'Сержант',
+  'Старший сержант',
+  'Старшина',
+  'Прапорщик',
+  'Старший прапорщик',
+  'Младший лейтенант',
+  'Лейтенант',
+  'Старший лейтенант',
+  'Капитан',
+  'Майор',
+  'Подполковник',
+  'Полковник',
+  'Генерал-майор',
+  'Генерал-лейтенант',
+  'Генерал-полковник',
+  'Генерал армии'
+]);
 const FACTION_RANK_SET_IDS = Object.freeze([
   'army',
+  'fso',
+  'government',
   'police',
   'gibdd',
+  'fsb',
+  'rosgvardiya',
   'fsin',
   'mchs',
   'prosecutor',
@@ -188,6 +256,8 @@ function defaultRankSets() {
     })),
     police: rankSetFromNames('police', POLICE_RANK_NAMES, 11, 17),
     gibdd: rankSetFromNames('gibdd', POLICE_RANK_NAMES, 11, 17),
+    fsb: rankSetFromNames('fsb', FSB_RANK_NAMES, 16, 17),
+    rosgvardiya: rankSetFromNames('rosgvardiya', ROSGVARDIYA_RANK_NAMES, 11, 17),
     fsin: rankSetFromNames('fsin', SERVICE_RANK_NAMES, 11, 16),
     mchs: rankSetFromNames('mchs', SERVICE_RANK_NAMES, 11, 16),
     prosecutor: rankSetFromNames('prosecutor', PROSECUTOR_RANK_NAMES, 5, 10),
@@ -196,7 +266,9 @@ function defaultRankSets() {
       INVESTIGATIVE_COMMITTEE_RANK_NAMES,
       4,
       10
-    )
+    ),
+    fso: rankSetFromNames('fso', FSO_RANK_NAMES, 5, 8),
+    government: rankSetFromNames('government', GOVERNMENT_RANK_NAMES, 5, 6)
   };
 }
 
@@ -233,7 +305,7 @@ function validRankSets(rankSets) {
 
 function cloneState(state) {
   return {
-    version: 6,
+    version: 9,
     organizations: state.organizations.slice(),
     invitations: state.invitations.slice(),
     rankSets: cloneRankSets(state.rankSets)
@@ -258,7 +330,7 @@ class FactionManager {
   loadState() {
     try {
       const state = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
-      if (!state || ![1, 2, 3, 4, 5, 6].includes(state.version) ||
+      if (!state || ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(state.version) ||
           !Array.isArray(state.organizations) ||
           !Array.isArray(state.invitations) ||
           !state.organizations.every((organization) =>
@@ -281,48 +353,55 @@ class FactionManager {
       }
 
       const defaults = defaultRankSets();
-      const rankSets = state.version === 1
-        ? defaults
-        : state.version === 2
-          ? { ...defaults, army: state.rankSets && state.rankSets.army }
-          : state.version === 3
-            ? {
-                ...defaults,
-                army: state.rankSets && state.rankSets.army,
-                police: state.rankSets && state.rankSets.police,
-                gibdd: state.rankSets && state.rankSets.gibdd
-              }
-            : state.version === 4
-              ? {
-                  ...defaults,
-                  army: state.rankSets && state.rankSets.army,
-                  police: state.rankSets && state.rankSets.police,
-                  gibdd: state.rankSets && state.rankSets.gibdd,
-                  fsin: state.rankSets && state.rankSets.fsin,
-                  mchs: state.rankSets && state.rankSets.mchs
-                }
-              : state.version === 5
-                ? {
-                    ...defaults,
-                    army: state.rankSets && state.rankSets.army,
-                    police: state.rankSets && state.rankSets.police,
-                    gibdd: state.rankSets && state.rankSets.gibdd,
-                    fsin: state.rankSets && state.rankSets.fsin,
-                    mchs: state.rankSets && state.rankSets.mchs,
-                    prosecutor: state.rankSets && state.rankSets.prosecutor
-                  }
-          : state.rankSets;
+      let rankSets;
+      if (state.version === 1) {
+        rankSets = defaults;
+      } else if (state.version === 2) {
+        rankSets = { ...defaults, army: state.rankSets && state.rankSets.army };
+      } else if (state.version === 3) {
+        rankSets = {
+          ...defaults,
+          army: state.rankSets && state.rankSets.army,
+          police: state.rankSets && state.rankSets.police,
+          gibdd: state.rankSets && state.rankSets.gibdd
+        };
+      } else if (state.version === 4) {
+        rankSets = {
+          ...defaults,
+          army: state.rankSets && state.rankSets.army,
+          police: state.rankSets && state.rankSets.police,
+          gibdd: state.rankSets && state.rankSets.gibdd,
+          fsin: state.rankSets && state.rankSets.fsin,
+          mchs: state.rankSets && state.rankSets.mchs
+        };
+      } else if (state.version === 5) {
+        rankSets = {
+          ...defaults,
+          army: state.rankSets && state.rankSets.army,
+          police: state.rankSets && state.rankSets.police,
+          gibdd: state.rankSets && state.rankSets.gibdd,
+          fsin: state.rankSets && state.rankSets.fsin,
+          mchs: state.rankSets && state.rankSets.mchs,
+          prosecutor: state.rankSets && state.rankSets.prosecutor
+        };
+      } else if (state.version === 6 || state.version === 7) {
+        rankSets = { ...defaults, ...(state.rankSets || {}) };
+      } else if (state.version === 8) {
+        rankSets = { ...defaults, ...(state.rankSets || {}) };
+      } else {
+        rankSets = state.rankSets;
+      }
       if (!validRankSets(rankSets)) {
         throw new Error('Faction rank storage has an invalid format.');
       }
 
       const loadedState = {
-        version: 6,
+        version: 9,
         organizations: state.organizations,
         invitations: state.invitations,
         rankSets
       };
-      if (state.version < 6) {
+      if (state.version < 9) {
         const temporaryFile = `${this.filePath}.tmp`;
         fs.writeFileSync(temporaryFile, JSON.stringify(loadedState, null, 2), 'utf8');
         fs.renameSync(temporaryFile, this.filePath);
@@ -331,7 +410,7 @@ class FactionManager {
     } catch (error) {
       if (error.code === 'ENOENT') {
         return {
-          version: 6,
+          version: 9,
           organizations: [],
           invitations: [],
           rankSets: defaultRankSets()

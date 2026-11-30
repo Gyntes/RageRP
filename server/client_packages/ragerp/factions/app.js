@@ -169,9 +169,11 @@
 
   function renderFactionRankEditors() {
     return [
-      ['army', 'Армия'],
-      ['police', 'МВД / УВД'],
+      ['army', 'ВС РФ'],
+      ['police', 'УВД'],
       ['gibdd', 'ГИБДД'],
+      ['fsb', 'ФСБ'],
+      ['rosgvardiya', 'Росгвардия (ФСВНГ)'],
       ['fsin', 'ФСИН'],
       ['mchs', 'МЧС'],
       ['prosecutor', 'Прокуратура'],

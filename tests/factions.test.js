@@ -251,9 +251,23 @@ test('faction invitations require senior authority and explicit acceptance', (co
 
   const accepted = fixture.manager.accept(invited.invitation.id, '100-003');
   assert.equal(accepted.ok, true);
-  assert.equal(fixture.accounts.civilian.character.faction, 'МВД');
+  assert.equal(fixture.accounts.civilian.character.faction, 'УВД');
   assert.equal(fixture.accounts.civilian.character.factionRank, 'police_01');
   assert.equal(fixture.manager.snapshot('100-003').incomingInvitations.length, 0);
+});
+
+test('legacy МВД membership resolves to UVD and new agencies receive editable ranks', (context) => {
+  const fixture = createManager();
+  context.after(() => fs.rmSync(fixture.directory, { recursive: true, force: true }));
+
+  assert.equal(fixture.manager.membership(
+    { faction: 'МВД' },
+    'faction'
+  ).name, 'УВД');
+  assert.equal(fixture.manager.rankOptions('faction', 'fsb')
+    .find((rank) => rank.id === 'fsb_17').name, 'Заместитель директора ФСБ');
+  assert.equal(fixture.manager.rankOptions('faction', 'rosgvardiya')
+    .find((rank) => rank.tier === 'leader').name, 'Генерал армии');
 });
 
 test('organization invitations preserve the primary faction and enforce conflicts', (context) => {
@@ -487,16 +501,19 @@ test('version 1 faction storage migrates without losing organizations or invitat
     saveAccounts() {}
   });
   const persisted = JSON.parse(fs.readFileSync(fixture.filePath, 'utf8'));
-  assert.equal(migrated.state.version, 6);
+  assert.equal(migrated.state.version, 9);
   assert.deepEqual(persisted.organizations, [organization]);
   assert.deepEqual(persisted.invitations, [invitation]);
   assert.equal(persisted.rankSets.army.length, 19);
   assert.equal(persisted.rankSets.police.length, 18);
   assert.equal(persisted.rankSets.gibdd.length, 18);
+  assert.equal(persisted.rankSets.fsb.length, 18);
+  assert.equal(persisted.rankSets.rosgvardiya.length, 18);
   assert.equal(persisted.rankSets.fsin.length, 17);
   assert.equal(persisted.rankSets.mchs.length, 17);
   assert.equal(persisted.rankSets.prosecutor.length, 11);
   assert.equal(persisted.rankSets.investigative_committee.length, 11);
+  assert.equal(persisted.rankSets.government.length, 7);
 });
 
 test('version 2 storage preserves army ranks and adds police rank ladders', (context) => {
@@ -516,7 +533,7 @@ test('version 2 storage preserves army ranks and adds police rank ladders', (con
     accounts: fixture.accounts,
     saveAccounts() {}
   });
-  assert.equal(migrated.state.version, 6);
+  assert.equal(migrated.state.version, 9);
   assert.equal(migrated.rankOptions('faction', 'army')[0].name, 'Сохранённое звание');
   assert.equal(migrated.rankOptions('faction', 'police')[11].name, 'Майор полиции');
   assert.equal(migrated.rankOptions('faction', 'gibdd')[11].name, 'Майор полиции');
@@ -541,7 +558,7 @@ test('version 3 migration preserves existing rank sets and adds FSIN and MCHS de
     accounts: fixture.accounts,
     saveAccounts() {}
   });
-  assert.equal(migrated.state.version, 6);
+  assert.equal(migrated.state.version, 9);
   assert.equal(
     migrated.rankOptions('faction', 'police')[0].name,
     'Сохранённый полицейский ранг'
@@ -577,7 +594,7 @@ test('version 4 migration preserves existing ranks and adds the prosecutor ladde
     accounts: fixture.accounts,
     saveAccounts() {}
   });
-  assert.equal(migrated.state.version, 6);
+  assert.equal(migrated.state.version, 9);
   assert.equal(migrated.rankOptions('faction', 'mchs')[0].name, 'Сохранённое звание МЧС');
   assert.equal(
     migrated.rankOptions('faction', 'prosecutor')[5].name,
@@ -607,7 +624,7 @@ test('version 5 migration preserves prior rank sets and adds the investigative c
     accounts: fixture.accounts,
     saveAccounts() {}
   });
-  assert.equal(migrated.state.version, 6);
+  assert.equal(migrated.state.version, 9);
   assert.equal(
     migrated.rankOptions('faction', 'prosecutor')[0].name,
     'Сохранённое звание прокуратуры'
@@ -615,6 +632,91 @@ test('version 5 migration preserves prior rank sets and adds the investigative c
   assert.equal(
     migrated.rankOptions('faction', 'investigative_committee')[4].name,
     'Майор юстиции'
+  );
+});
+
+test('version 6 migration preserves ranks and adds FSO and government rank ladders', (context) => {
+  const fixture = createManager();
+  context.after(() => fs.rmSync(fixture.directory, { recursive: true, force: true }));
+  const rankSets = JSON.parse(JSON.stringify(fixture.manager.state.rankSets));
+  delete rankSets.fso;
+  delete rankSets.government;
+  rankSets.army[0].name = 'Сохранённый ранг Армии';
+  fs.writeFileSync(fixture.filePath, JSON.stringify({
+    version: 6,
+    organizations: [],
+    invitations: [],
+    rankSets
+  }));
+
+  const migrated = new FactionManager({
+    filePath: fixture.filePath,
+    accounts: fixture.accounts,
+    saveAccounts() {}
+  });
+  assert.equal(migrated.state.version, 9);
+  assert.equal(migrated.rankOptions('faction', 'army')[0].name, 'Сохранённый ранг Армии');
+  assert.equal(migrated.rankOptions('faction', 'fso').length, 9);
+  assert.equal(migrated.rankOptions('faction', 'government').length, 7);
+  assert.equal(migrated.membership({ faction: 'ФСО РФ' }, 'faction').id, 'fso');
+  assert.equal(migrated.membership({ faction: 'ВС РФ' }, 'faction').id, 'army');
+  assert.equal(
+    migrated.rankCanInvite({ faction: 'fso', factionRank: 'fso_05' }, 'faction'),
+    false
+  );
+  assert.equal(
+    migrated.rankCanInvite({ faction: 'fso', factionRank: 'fso_06' }, 'faction'),
+    true
+  );
+});
+
+test('version 7 migration preserves FSO ranks and adds government official ranks', (context) => {
+  const fixture = createManager();
+  context.after(() => fs.rmSync(fixture.directory, { recursive: true, force: true }));
+  const rankSets = JSON.parse(JSON.stringify(fixture.manager.state.rankSets));
+  delete rankSets.government;
+  rankSets.fso[0].name = 'Сохранённое звание ФСО';
+  fs.writeFileSync(fixture.filePath, JSON.stringify({
+    version: 7,
+    organizations: [],
+    invitations: [],
+    rankSets
+  }));
+
+  const migrated = new FactionManager({
+    filePath: fixture.filePath,
+    accounts: fixture.accounts,
+    saveAccounts() {}
+  });
+  assert.equal(migrated.state.version, 9);
+  assert.equal(migrated.rankOptions('faction', 'fso')[0].name, 'Сохранённое звание ФСО');
+  assert.deepEqual(
+    migrated.rankOptions('faction', 'government').map((rank) => rank.name),
+    [
+      'Сотрудник Правительства',
+      'Специалист Правительства',
+      'Министр',
+      'Заместитель министра',
+      'Заместитель губернатора',
+      'Руководитель департамента',
+      'Губернатор'
+    ]
+  );
+  assert.equal(
+    migrated.rankCanInvite({ faction: 'government', factionRank: 'government_03' }, 'faction'),
+    false
+  );
+  assert.equal(
+    migrated.rankCanInvite({ faction: 'government', factionRank: 'government_07' }, 'faction'),
+    true
+  );
+  assert.equal(
+    migrated.rankFor({ faction: 'government', factionRank: 'leader' }, 'faction').id,
+    'government_07'
+  );
+  assert.equal(
+    migrated.rankFor({ faction: 'government', factionRank: 'senior' }, 'faction').id,
+    'government_06'
   );
 });
 
