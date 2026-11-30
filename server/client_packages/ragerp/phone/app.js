@@ -61,6 +61,7 @@
     passportShareRequest: null,
     numbers: [],
     jobs: null,
+    selectedJobId: null,
     militaryTicket: null,
     notices: [],
     activeApp: null,
@@ -1417,46 +1418,72 @@
     const jobs = state.jobs || {};
     const application = jobs.application;
     const offer = jobs.offer;
+    const catalog = Array.isArray(jobs.catalog) ? jobs.catalog : [];
+    const selectedJobId = offer && offer.jobId ||
+      application && application.jobId ||
+      jobs.jobId && jobs.jobId !== 'unemployed' && jobs.jobId ||
+      state.selectedJobId;
+    const selectedJob = catalog.find((job) => job.id === selectedJobId);
+    if (!selectedJob) {
+      const entries = catalog.map(function (job) {
+        const enabled = job.available === true;
+        const bonus = Number(job.xpMultiplier) === 2
+          ? '<span class="job-xp-bonus">X2 XP</span>'
+          : '';
+        return `<button class="job-list-card${enabled ? '' : ' is-unavailable'}" data-action="job-select" data-job-id="${escapeHtml(job.id)}" type="button">
+          <span class="job-list-copy"><strong>${escapeHtml(job.title)}</strong><small>${enabled ? 'Набор открыт' : 'Скоро'}</small></span>
+          ${bonus}<span class="job-list-chevron" aria-hidden="true">›</span>
+        </button>`;
+      }).join('');
+      return `<div class="job-search-heading"><span>ПОИСК ЗАРАБОТКА</span><span class="job-search-mark" aria-hidden="true">₽</span></div>
+        <div class="job-search-list">${entries || '<div class="empty-state">Список вакансий пока недоступен.</div>'}</div>`;
+    }
 
-    if (offer && offer.jobId === 'courier') {
+    const profile = selectedJob.profile || {};
+    const currentJob = jobs.jobId === selectedJob.id;
+    const isOffer = offer && offer.jobId === selectedJob.id;
+    const isApplication = application && application.jobId === selectedJob.id;
+    const progressTarget = Math.max(1, Number(profile.experienceForNextLevel) || 1000);
+    const progressValue = Math.max(0, Math.min(
+      progressTarget,
+      Number(profile.experienceIntoLevel) || 0
+    ));
+    const progressPercent = Math.round(progressValue / progressTarget * 100);
+    const ranks = Array.isArray(profile.ranks) ? profile.ranks : [];
+    const rankCards = ranks.map(function (rank, index) {
+      const unlocked = Number(profile.level) >= Number(rank.level);
+      const isCurrent = unlocked &&
+        (!ranks[index + 1] || Number(profile.level) < Number(ranks[index + 1].level));
+      const requirement = Number(rank.level) === 0
+        ? 'Стартовый ранг'
+        : `Доступно с ${Number(rank.level)} уровня`;
+      return `<div class="job-rank-card${unlocked ? ' is-unlocked' : ''}${isCurrent ? ' is-current' : ''}">
+        <strong>${escapeHtml(rank.title)}</strong>
+        <small>${isCurrent ? 'Текущий ранг' : unlocked ? 'Открыт' : requirement}</small>
+      </div>`;
+    }).join('');
+
+    let actionMarkup = '';
+    if (isOffer && selectedJob.id === 'courier') {
       const uniforms = Array.isArray(offer.uniforms) ? offer.uniforms : [];
       const options = uniforms.map(function (uniform) {
         return `<option value="${escapeHtml(uniform.id)}">${escapeHtml(uniform.name)}</option>`;
       }).join('');
-      return `<p class="section-title">Трудоустройство</p>
-        <article class="card">
-          <div class="card-title">Курьерская служба</div>
-          <div class="card-subtitle">Выбери временный рабочий комплект. После оформления первый маршрут начнётся автоматически.</div>
-          <label class="field-label" for="courier-uniform">Рабочий комплект</label>
-          <select class="select" id="courier-uniform">${options}</select>
-          <button class="button primary" data-action="job-hire" data-job-id="courier" type="button">Подтвердить трудоустройство</button>
-        </article>`;
-    }
-
-    if (offer && offer.jobId === 'fuel-trucker') {
-      return `<p class="section-title">Трудоустройство</p>
-        <article class="card">
-          <div class="card-title">Дальнобойщик · топливная сеть</div>
-          <div class="card-subtitle">Работа оформляется на базе. Для рейсов выдаётся служебный бензовоз; за доставку — ${formatMoney(jobs.rewardPerDelivery || 10000)}.</div>
-          <button class="button primary" data-action="job-hire" data-job-id="fuel-trucker" type="button">Подтвердить трудоустройство</button>
-        </article>`;
-    }
-
-    if (jobs.jobId === 'courier') {
+      actionMarkup = `<label class="field-label" for="courier-uniform">Рабочий комплект</label>
+        <select class="select" id="courier-uniform">${options}</select>
+        <button class="button primary job-main-action" data-action="job-hire" data-job-id="courier" type="button">Начать рабочую смену</button>`;
+    } else if (isOffer && selectedJob.id === 'fuel-trucker') {
+      actionMarkup = `<p class="card-subtitle">На смене выдаётся служебный бензовоз. Заказ можно принять на базе.</p>
+        <button class="button primary job-main-action" data-action="job-hire" data-job-id="fuel-trucker" type="button">Начать рабочую смену</button>`;
+    } else if (currentJob && selectedJob.id === 'courier') {
       const route = jobs.route;
       const routeText = route && route.active
         ? `Маршрут ${route.deliveryNumber}/${route.totalDeliveries}; следующая доставка — ${escapeHtml(route.stopName || 'по GPS')}.`
         : 'Новый маршрут будет выдан автоматически.';
-      return `<p class="section-title">Текущая работа</p>
-        <article class="card">
-          <div class="card-title">Курьер</div>
-          <div class="card-subtitle">${routeText} Выплата — ${formatMoney(jobs.rewardPerDelivery || 600)} за доставку.</div>
-          <div class="card-subtitle">${jobs.atOffice ? 'Ты у работодателя.' : 'Уволиться можно только у работодателя.'}</div>
-          <button class="button primary" data-action="job-resign" type="button"${jobs.atOffice ? '' : ' disabled'}>Уволиться</button>
-        </article>`;
-    }
-
-    if (jobs.jobId === 'fuel-trucker') {
+      actionMarkup = `<p class="card-subtitle">${routeText} Выплата — ${formatMoney(jobs.rewardPerDelivery || 600)} за доставку.</p>
+        <p class="card-subtitle">${jobs.atOffice ? 'Ты у работодателя.' : 'Уволиться можно только у работодателя.'}</p>
+        <button class="button job-main-action" data-action="job-resign" type="button"${jobs.atOffice ? '' : ' disabled'}>Уволиться</button>`;
+    } else if (currentJob && selectedJob.id === 'fuel-trucker') {
       const trucker = jobs.fuelTrucker || {};
       const activeOrder = trucker.activeOrder;
       const orders = Array.isArray(trucker.orders) ? trucker.orders : [];
@@ -1467,55 +1494,46 @@
           <button class="button primary" data-action="job-accept-fuel-order" data-order-id="${escapeHtml(order.orderId)}" type="button"${trucker.atDepot ? '' : ' disabled'}>Принять рейс на базе</button>
         </article>`;
       }).join('');
-      const routeCopy = activeOrder
-        ? `Бензовоз загружен: ${Number(activeOrder.liters) || 1000} л для «${escapeHtml(activeOrder.stationName || 'АЗС')}». Отметь доставку у станции, находясь рядом с бензовозом.`
+      actionMarkup = `<p class="card-subtitle">${activeOrder
+        ? `Бензовоз загружен: ${Number(activeOrder.liters) || 1000} л для «${escapeHtml(activeOrder.stationName || 'АЗС')}».`
         : trucker.atDepot
           ? 'Выбери открытый заказ, чтобы получить бензовоз и маршрут.'
-          : 'Открытые заказы можно принять только на базе дальнобойщиков.';
-      return `<p class="section-title">Дальнобойщик</p>
-        <article class="card">
-          <div class="card-title">${activeOrder ? 'Рейс в работе' : 'Рабочая смена'}</div>
-          <div class="card-subtitle">${routeCopy}</div>
-          <div class="card-subtitle">${trucker.atDepot ? 'Ты на базе.' : 'Уволиться можно только на базе.'}</div>
-          <button class="button" data-action="job-resign" type="button"${trucker.atDepot && !activeOrder ? '' : ' disabled'}>Уволиться</button>
-        </article>
-        ${activeOrder ? '' : `<p class="section-title">Заказы АЗС</p>
-          <div class="jobs-list">${orderCards || '<div class="empty-state">Открытых заказов пока нет.</div>'}</div>`}`;
+          : 'Открытые заказы можно принять только на базе дальнобойщиков.'}</p>
+        <p class="card-subtitle">${trucker.atDepot ? 'Ты на базе.' : 'Уволиться можно только на базе.'}</p>
+        <button class="button job-main-action" data-action="job-resign" type="button"${trucker.atDepot && !activeOrder ? '' : ' disabled'}>Уволиться</button>
+        ${activeOrder ? '' : `<div class="job-open-orders"><p class="section-title">Заказы АЗС</p>
+          ${orderCards || '<div class="empty-state">Открытых заказов пока нет.</div>'}</div>`}`;
+    } else if (isApplication) {
+      actionMarkup = `<p class="card-subtitle">Отклик принят. Доберись до работодателя по GPS, чтобы начать смену.</p>
+        <button class="button job-main-action" data-action="job-cancel-application" type="button">Отозвать отклик</button>`;
+    } else if (selectedJob.available && jobs.jobId === 'unemployed') {
+      actionMarkup = `<button class="button primary job-main-action" data-action="job-apply" data-job-id="${escapeHtml(selectedJob.id)}" type="button">Откликнуться на вакансию</button>
+        <p class="card-subtitle">Оформление проходит у работодателя. После отклика телефон проложит маршрут.</p>`;
+    } else if (selectedJob.available) {
+      actionMarkup = '<p class="notice">Сначала заверши текущее трудоустройство.</p>';
+    } else {
+      actionMarkup = '<p class="notice">Профессия пока недоступна. Приём заявок откроется после запуска механики.</p>';
     }
 
-    if (application && application.jobId === 'courier') {
-      return `<p class="section-title">Заявка на работу</p>
-        <article class="card">
-          <div class="card-title">Курьерская служба</div>
-          <div class="card-subtitle">Отклик принят. Доберись до работодателя по GPS: там откроется форма трудоустройства.</div>
-          <button class="button" data-action="job-cancel-application" type="button">Отозвать отклик</button>
-        </article>`;
-    }
-
-    if (application && application.jobId === 'fuel-trucker') {
-      return `<p class="section-title">Заявка на работу</p>
-        <article class="card">
-          <div class="card-title">Дальнобойщик · топливная сеть</div>
-          <div class="card-subtitle">Отклик принят. Доберись до базы по GPS, чтобы оформить трудоустройство.</div>
-          <button class="button" data-action="job-cancel-application" type="button">Отозвать отклик</button>
-        </article>`;
-    }
-
-    const vacancies = Array.isArray(jobs.vacancies) ? jobs.vacancies : [];
-    const cards = vacancies.map(function (vacancy) {
-      const rewardText = vacancy.jobId === 'fuel-trucker'
-        ? `${formatMoney(vacancy.rewardPerDelivery || 10000)} за рейс`
-        : `${formatMoney(vacancy.rewardPerDelivery || 0)} за доставку · интервал от ${Math.max(1, Math.trunc(Number(vacancy.minimumIntervalMinutes) || 1))} мин.`;
-      return `<article class="card">
-        <div class="card-title">${escapeHtml(vacancy.title || 'Вакансия')}</div>
-        <div class="card-subtitle">${escapeHtml(vacancy.description || '')}</div>
-        <div class="card-subtitle">${rewardText}</div>
-        <button class="button primary" data-action="job-apply" data-job-id="${escapeHtml(vacancy.jobId)}" type="button">Устроиться</button>
-      </article>`;
-    }).join('');
-    return `<p class="section-title">Вакансии</p>
-      <div class="jobs-list">${cards || '<div class="empty-state">Открытых вакансий пока нет.</div>'}</div>
-      ${cards ? '<div class="notice">После отклика GPS приведёт к работодателю. Трудоустройство подтверждается на месте.</div>' : ''}`;
+    const multiplier = Number(selectedJob.xpMultiplier) === 2;
+    const xpReward = Math.max(0, Math.trunc(Number(selectedJob.xpPerTask) || 0)) *
+      Math.max(1, Number(selectedJob.xpMultiplier) === 2 ? 2 : 1);
+    return `<button class="job-back-link" data-action="job-list" type="button">‹ Все профессии</button>
+      <section class="job-profession-summary">
+        <div class="job-profession-heading"><strong>${escapeHtml(selectedJob.title)}</strong>${multiplier ? '<span class="job-xp-bonus">X2 XP</span>' : ''}</div>
+        <div class="job-level-row"><span>УРОВЕНЬ: <b>${Math.max(0, Math.trunc(Number(profile.level) || 0))}</b></span><small>Опыт ${progressValue}/${progressTarget}</small></div>
+        <div class="job-progress-track"><span style="width:${progressPercent}%"></span></div>
+      </section>
+      <section class="job-shift-card">
+        ${currentJob ? '<div class="job-shift-state">Ты работаешь в этой профессии</div>' : ''}
+        <p class="job-description">${escapeHtml(selectedJob.description)}</p>
+        <p class="job-xp-copy">За выполненное задание: ${xpReward} XP</p>
+        ${actionMarkup}
+      </section>
+      <p class="section-title job-ranks-heading">Мои профессии</p>
+      <div class="job-ranks-list">${rankCards || '<div class="empty-state">Ранги появятся после запуска профессии.</div>'}</div>
+      ${multiplier ? '<p class="job-event-note">Активно событие: двойной опыт за выполненные задания.</p>' : ''}
+      `;
   }
 
   function settingsHtml() {
@@ -1716,6 +1734,18 @@
 
     if (action === 'job-apply') {
       sendAction('job-apply', { jobId: button.dataset.jobId });
+      return;
+    }
+
+    if (action === 'job-select') {
+      state.selectedJobId = String(button.dataset.jobId || '');
+      renderApp();
+      return;
+    }
+
+    if (action === 'job-list') {
+      state.selectedJobId = null;
+      renderApp();
       return;
     }
 
@@ -2044,6 +2074,9 @@
       const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
       if (!data || typeof data !== 'object' || !data.jobs) return;
       state.jobs = data.jobs;
+      state.selectedJobId = data.jobs.offer && data.jobs.offer.jobId
+        ? data.jobs.offer.jobId
+        : state.selectedJobId;
       showApp('jobs');
     },
     setBootstrap: function (payload) {

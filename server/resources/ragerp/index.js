@@ -22,9 +22,13 @@ const Businesses = require('./businesses');
 const GasStations = require('./gas_stations');
 const Housing = require('./housing');
 const Reputation = require('./reputation');
+const JobSystem = require('./jobs');
 
 const dataDirectory = path.join(__dirname, 'data');
 const accountsFile = path.join(dataDirectory, 'accounts.json');
+const jobXpMultiplier = JobSystem.parseExperienceMultiplier(
+  process.env.RAGERP_JOB_XP_MULTIPLIER
+);
 const sessions = new Map();
 const courierRoutes = new Map();
 const courierActionCooldowns = new Map();
@@ -1947,6 +1951,8 @@ function courierJobPhoneState(player, options) {
   const applicationJobId = application && application.jobId;
   return {
     jobId: activeJobId,
+    catalog: JobSystem.publicCatalog(character, jobXpMultiplier),
+    xpMultiplier: jobXpMultiplier,
     rewardPerDelivery: Courier.PAY_PER_DELIVERY,
     atOffice: isAtCourierOffice(player),
     atDepot: isAtFuelTruckerDepot(player),
@@ -4330,11 +4336,18 @@ function handleCourierDelivery(player) {
   }
 
   const previousCash = character.cash;
+  const previousJobProgress = JobSystem.snapshotProgress(character);
+  const experience = JobSystem.awardExperience(character, 'courier', jobXpMultiplier);
+  if (experience.error) {
+    message(player, 'Не удалось начислить опыт профессии. Доставка не засчитана.');
+    return;
+  }
   character.cash = quote.cashAfter;
   try {
     saveAccounts();
   } catch (error) {
     character.cash = previousCash;
+    JobSystem.restoreProgress(character, previousJobProgress);
     try {
       saveAccounts();
     } catch (rollbackError) {
@@ -4374,7 +4387,7 @@ function handleCourierDelivery(player) {
 
   sendCourierRouteState(player, route);
   message(player,
-    `Посылка доставлена (${route.nextStopIndex}/${route.stopIds.length}). Получено ${formatMoney(quote.reward)}. Следующая точка отмечена на карте.`);
+    `Посылка доставлена (${route.nextStopIndex}/${route.stopIds.length}). Получено ${formatMoney(quote.reward)} и ${experience.gained} XP. Следующая точка отмечена на карте.`);
   updateCourierJobPhone(player);
 }
 
@@ -4564,7 +4577,10 @@ function handleCourierJobAction(player, action, data) {
   if (!character) return true;
 
   if (action === 'job-apply') {
-    if (!['courier', 'fuel-trucker'].includes(data.jobId)) {
+    const selectedJob = JobSystem.JOB_CATALOG.find((job) =>
+      job.id === data.jobId && job.available
+    );
+    if (!selectedJob || !['courier', 'fuel-trucker'].includes(data.jobId)) {
       phoneNotice(player, 'Эта вакансия пока недоступна.');
       return true;
     }
@@ -5193,6 +5209,16 @@ mp.events.add('ragerp:trucker:deliver', (player) => {
 
   const staticId = ensureStaticId(account);
   let result;
+  const previousJobProgress = JobSystem.snapshotProgress(character);
+  const experience = JobSystem.awardExperience(
+    character,
+    'fuel-trucker',
+    jobXpMultiplier
+  );
+  if (experience.error) {
+    message(player, 'Не удалось начислить опыт профессии. Доставка не засчитана.');
+    return;
+  }
   try {
     result = gasStationManager.deliverOrder(
       station.id,
@@ -5201,11 +5227,13 @@ mp.events.add('ragerp:trucker:deliver', (player) => {
       character
     );
   } catch (error) {
+    JobSystem.restoreProgress(character, previousJobProgress);
     console.error('[RageRP trucker] Could not complete a fuel delivery:', error);
     message(player, 'Доставка отменена: не удалось сохранить операцию. Попробуй позже.');
     return;
   }
   if (result.error) {
+    JobSystem.restoreProgress(character, previousJobProgress);
     message(player, businessActionMessage(result.error));
     return;
   }
@@ -5217,7 +5245,7 @@ mp.events.add('ragerp:trucker:deliver', (player) => {
   player.call('ragerp:jobs:clear-waypoint');
   updateHud(player);
   message(player,
-    `Доставка принята: ${result.liters.toLocaleString('ru-RU')} л. Получено ${formatMoney(result.reward)}.`);
+    `Доставка принята: ${result.liters.toLocaleString('ru-RU')} л. Получено ${formatMoney(result.reward)} и ${experience.gained} XP.`);
   updateCourierJobPhone(player);
 });
 

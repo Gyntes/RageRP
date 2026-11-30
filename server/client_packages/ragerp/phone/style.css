@@ -427,6 +427,107 @@ button { color: inherit; }
 .card-subtitle { margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.45; }
 .card-meta { margin-top: 6px; color: #77837a; font-size: 10px; }
 
+.job-search-heading, .job-profession-heading, .job-level-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.job-search-heading {
+  margin: 2px 0 12px;
+  color: #f3f5ef;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: .035em;
+}
+.job-search-mark {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: #d6505d;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 900;
+}
+.job-search-list, .job-ranks-list { display: flex; flex-direction: column; gap: 8px; }
+.job-list-card {
+  display: flex;
+  width: 100%;
+  min-height: 54px;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid rgba(201,243,107,.5);
+  border-radius: 11px;
+  background: linear-gradient(110deg, rgba(247,250,242,.12), rgba(247,250,242,.035));
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.025), 0 3px 12px rgba(0,0,0,.13);
+}
+.job-list-card:hover, .job-list-card:focus-visible {
+  border-color: var(--accent);
+  background: rgba(201,243,107,.12);
+  outline: none;
+}
+.job-list-card.is-unavailable { border-color: rgba(235,244,230,.16); }
+.job-list-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 3px; }
+.job-list-copy strong { overflow: hidden; color: #eff3ea; font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.job-list-copy small { color: #aab9a1; font-size: 9px; }
+.job-list-card.is-unavailable .job-list-copy small { color: #8d968e; }
+.job-list-chevron { color: var(--accent); font-size: 23px; line-height: 1; }
+.job-xp-bonus { flex: none; padding: 4px 6px; border-radius: 7px; background: rgba(201,243,107,.14); color: var(--accent); font-size: 9px; font-weight: 850; }
+.job-back-link {
+  margin: 0 0 10px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+}
+.job-profession-summary, .job-shift-card {
+  margin-bottom: 11px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(16,22,19,.78);
+}
+.job-profession-heading strong { color: #f1f5ee; font-size: 13px; }
+.job-level-row { margin-top: 11px; color: #b6c1b4; font-size: 10px; }
+.job-level-row b { color: #8ed3ec; font-size: 15px; }
+.job-level-row small { color: var(--muted); font-size: 9px; }
+.job-progress-track { height: 6px; margin-top: 7px; overflow: hidden; border-radius: 5px; background: rgba(255,255,255,.1); }
+.job-progress-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #70bfd9, var(--accent)); transition: width .2s ease; }
+.job-description { margin: 0 0 8px; color: #d7ded5; font-size: 11px; line-height: 1.5; }
+.job-xp-copy { margin: 0 0 10px; color: #9fb38e; font-size: 10px; }
+.job-shift-state { margin: 0 0 8px; color: var(--accent); font-size: 10px; font-weight: 750; }
+.job-main-action { width: 100%; margin-top: 10px; }
+.job-ranks-heading { margin-top: 15px; }
+.job-rank-card {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(16,22,19,.62);
+}
+.job-rank-card strong { color: #87918a; font-size: 11px; }
+.job-rank-card small { color: #818b83; font-size: 9px; text-align: right; }
+.job-rank-card.is-unlocked strong { color: #dfe9d7; }
+.job-rank-card.is-unlocked small { color: #a9bd9a; }
+.job-rank-card.is-current { border-color: rgba(201,243,107,.42); background: rgba(201,243,107,.08); }
+.job-rank-card.is-current strong { color: var(--accent); }
+.job-event-note { color: var(--accent); font-size: 10px; line-height: 1.4; }
+.job-open-orders { margin-top: 12px; }
+
 .contact-list, .message-list, .taxi-list, .ad-list { display: flex; flex-direction: column; gap: 8px; }
 .number-list { display: flex; flex-direction: column; gap: 8px; }
 .military-document-entry { display: flex; width: 100%; align-items: center; gap: 10px; color: inherit; text-align: left; cursor: pointer; }
