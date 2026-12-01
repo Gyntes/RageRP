@@ -75,6 +75,9 @@ let truckerDepotInRange = false;
 let truckerRoute = null;
 let truckerRouteMarker = null;
 let truckerRouteBlip = null;
+const truckerDeliveryTruckRadius = 12;
+const truckerDeliveryTrailerRadius = 20;
+const truckerDeliveryCombinationRadius = 35;
 let housingState = null;
 let housingMarker = null;
 let housingBlip = null;
@@ -438,6 +441,38 @@ function applyVehicleDirtLevel(vehicle, value) {
       dashboardNativeErrors.add(nativeHash);
       console.error('[RageRP vehicle] Could not apply vehicle dirt level:', error);
     }
+  }
+}
+
+function attachFuelTruckerTrailer(truckRemoteId, trailerRemoteId, attempt) {
+  if (!mp.vehicles || typeof mp.vehicles.atRemoteId !== 'function') {
+    console.error('[RageRP trucker] Vehicle remote lookup is unavailable.');
+    return;
+  }
+  if (!Number.isSafeInteger(truckRemoteId) ||
+      !Number.isSafeInteger(trailerRemoteId)) return;
+  const truck = mp.vehicles.atRemoteId(truckRemoteId);
+  const trailer = mp.vehicles.atRemoteId(trailerRemoteId);
+  if (!truck || !trailer) {
+    if (attempt < 10) {
+      setTimeout(() => {
+        attachFuelTruckerTrailer(truckRemoteId, trailerRemoteId, attempt + 1);
+      }, 250);
+    } else {
+      console.error('[RageRP trucker] Truck or tanker trailer did not stream in.');
+    }
+    return;
+  }
+  try {
+    // ATTACH_VEHICLE_TO_TRAILER(truck, trailer, radius)
+    mp.game.invoke(
+      '0x3C7D42D58F770B54',
+      truck.handle,
+      trailer.handle,
+      15
+    );
+  } catch (error) {
+    console.error('[RageRP trucker] Could not attach the tanker trailer:', error);
   }
 }
 
@@ -1905,9 +1940,9 @@ function setTruckerDepot(payload) {
     truckerDepot.position.y,
     truckerDepot.position.z
   );
-  truckerDepotMarker = mp.markers.new(1, worldPosition, 1.25, {
+  truckerDepotMarker = mp.markers.new(1, worldPosition, 1.5, {
     bobUpAndDown: false,
-    color: [201, 243, 107, 175],
+    color: [201, 243, 107, 220],
     dimension: 0,
     visible: true
   });
@@ -1923,7 +1958,7 @@ function setTruckerDepot(payload) {
 function checkTruckerDepotEntry() {
   if (!truckerDepot || !mp.players.local) return;
   const player = mp.players.local;
-  const isNearby = player.dimension === 0 &&
+  const isNearby = player.dimension === 0 && !player.vehicle &&
     distanceSquaredBetween(player.position, truckerDepot.position) <=
       truckerDepot.radius * truckerDepot.radius;
   if (isNearby && !truckerDepotInRange) {
@@ -1965,6 +2000,8 @@ function setTruckerRoute(payload) {
       ![state.position.x, state.position.y, state.position.z].every((value) =>
         Number.isFinite(Number(value))
       ) ||
+      !Number.isSafeInteger(Number(state.vehicleId)) ||
+      !Number.isSafeInteger(Number(state.trailerId)) ||
       typeof state.stationName !== 'string') {
     console.error('[RageRP trucker] Received invalid delivery route.');
     return;
@@ -1972,6 +2009,9 @@ function setTruckerRoute(payload) {
   truckerRoute = {
     orderId: state.orderId,
     stationName: state.stationName,
+    vehicleId: Number(state.vehicleId),
+    trailerId: Number(state.trailerId),
+    deliveryRequestAt: 0,
     position: {
       x: Number(state.position.x),
       y: Number(state.position.y),
@@ -1983,9 +2023,9 @@ function setTruckerRoute(payload) {
     truckerRoute.position.y,
     truckerRoute.position.z
   );
-  truckerRouteMarker = mp.markers.new(1, worldPosition, 1.35, {
-    bobUpAndDown: true,
-    color: [201, 243, 107, 190],
+  truckerRouteMarker = mp.markers.new(25, worldPosition, 4, {
+    bobUpAndDown: false,
+    color: [201, 243, 107, 220],
     dimension: 0,
     visible: true
   });
@@ -1999,10 +2039,21 @@ function setTruckerRoute(payload) {
   mp.game.ui.setNewWaypoint(truckerRoute.position.x, truckerRoute.position.y);
 }
 
-function truckerDeliveryIsNearby(maxDistance) {
-  if (!truckerRoute || !mp.players.local || mp.players.local.dimension !== 0) return false;
-  return distanceSquaredBetween(mp.players.local.position, truckerRoute.position) <=
-    maxDistance * maxDistance;
+function checkTruckerAutomaticDelivery() {
+  const player = mp.players.local;
+  if (!truckerRoute || !player || player.dimension !== 0 ||
+      !player.vehicle || player.vehicle.remoteId !== truckerRoute.vehicleId ||
+      Date.now() - truckerRoute.deliveryRequestAt < 2000) return;
+  const trailer = mp.vehicles.atRemoteId(truckerRoute.trailerId);
+  if (!trailer || trailer.dimension !== 0 ||
+      distanceSquaredBetween(player.vehicle.position, truckerRoute.position) >
+        truckerDeliveryTruckRadius * truckerDeliveryTruckRadius ||
+      distanceSquaredBetween(trailer.position, truckerRoute.position) >
+        truckerDeliveryTrailerRadius * truckerDeliveryTrailerRadius ||
+      distanceSquaredBetween(trailer.position, player.vehicle.position) >
+        truckerDeliveryCombinationRadius * truckerDeliveryCombinationRadius) return;
+  truckerRoute.deliveryRequestAt = Date.now();
+  mp.events.callRemote('ragerp:trucker:deliver');
 }
 
 function clearCourierRoute() {
@@ -2467,15 +2518,6 @@ function requestPlayerInteraction() {
       factionsOpen ||
       settingsOpen || hudNotificationOpen || playerInteractionOpen || garageOpen ||
       businessOpen || refuelOpen || currentPhoneCall) return;
-
-  if (truckerDeliveryIsNearby(8)) {
-    if (mp.players.local.vehicle) {
-      mp.game.graphics.notify('Выйди из бензовоза, чтобы оформить доставку.');
-    } else {
-      mp.events.callRemote('ragerp:trucker:deliver');
-    }
-    return;
-  }
 
   if (courierStopIsNearby(courierInteractionRadius)) {
     if (mp.players.local.vehicle) {
@@ -3755,6 +3797,9 @@ mp.events.add('ragerp:inventory:action', (action, payload) => {
 });
 
 mp.events.add('ragerp:medical:incidents', setMedicalIncidentState);
+mp.events.add('playerDeath', () => {
+  mp.events.callRemote('ragerp:medical:death');
+});
 mp.events.add('ragerp:medical:downed', (payload) => {
   const state = parseMedicalPayload(payload, 'downed');
   if (!state || typeof state.name !== 'string' ||
@@ -3824,6 +3869,11 @@ mp.events.add('ragerp:courier:state', setCourierRoute);
 mp.events.add('ragerp:jobs:office:location', setCourierOffice);
 mp.events.add('ragerp:jobs:trucker:depot:location', setTruckerDepot);
 mp.events.add('ragerp:trucker:route', setTruckerRoute);
+mp.events.add('ragerp:trucker:attach-trailer', (truckRemoteId, trailerRemoteId) => {
+  setTimeout(() => {
+    attachFuelTruckerTrailer(truckRemoteId, trailerRemoteId, 0);
+  }, 500);
+});
 mp.events.add('ragerp:home:state', setHousingState);
 mp.events.add('ragerp:business:locations', setBusinessLocations);
 
@@ -4069,6 +4119,7 @@ mp.events.add('ragerp:police:restrained', (restrained) => {
 mp.events.add('render', () => {
   checkCourierOfficeEntry();
   checkTruckerDepotEntry();
+  checkTruckerAutomaticDelivery();
   updateAdminFly();
   syncRadioVehicleState();
   syncVehicleDashboard();

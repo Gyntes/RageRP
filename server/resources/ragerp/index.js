@@ -33,6 +33,9 @@ const accountsFile = path.join(dataDirectory, 'accounts.json');
 const jobXpMultiplier = JobSystem.parseExperienceMultiplier(
   process.env.RAGERP_JOB_XP_MULTIPLIER
 );
+const TRUCKER_DELIVERY_TRUCK_RADIUS = 12;
+const TRUCKER_DELIVERY_TRAILER_RADIUS = 20;
+const TRUCKER_DELIVERY_COMBINATION_RADIUS = 35;
 const sessions = new Map();
 const courierRoutes = new Map();
 const courierActionCooldowns = new Map();
@@ -1985,7 +1988,7 @@ function isAtCourierOffice(player) {
 
 function isAtFuelTruckerDepot(player) {
   if (!player || player.dimension !== 0 || !player.position) return false;
-  return distanceSquared(player.position, GasStations.DEPOT.position) <=
+  return distanceSquared(player.position, GasStations.DEPOT.employmentPosition) <=
     GasStations.DEPOT.radius * GasStations.DEPOT.radius;
 }
 
@@ -3349,6 +3352,45 @@ function updateMedicalDownedScreen(player, status, notice) {
       ? Math.max(0, adrenalineAttempt.completesAt - Date.now())
       : 0
   })]);
+}
+
+function showMedicalDownedScreen(player, patientState, now) {
+  const character = characterFor(player);
+  if (!character) return;
+  const inventory = ensureCharacterInventory(character);
+  const adrenalineAttempt = medicalAdrenalineAttempts.get(player.id);
+  player.call('ragerp:medical:downed', [JSON.stringify({
+    name: `${character.firstName} ${character.lastName}`,
+    remainingMs: Math.max(0, patientState.respawnAt - now),
+    status: patientState.incidentId ? 'waiting' : 'downed',
+    hasIncident: Boolean(patientState.incidentId),
+    adrenalineCount: Inventory.countItems(inventory, 'adrenaline'),
+    injectionRemainingMs: adrenalineAttempt
+      ? Math.max(0, adrenalineAttempt.completesAt - now)
+      : 0
+  })]);
+}
+
+function registerDownedPlayer(player, now) {
+  const account = getAccount(player);
+  if (!account || !account.character || player.dimension !== 0 ||
+      !isValidPosition(player.position)) return false;
+  let patientState = medicalDownedPlayers.get(player.id);
+  if (!patientState) {
+    patientState = {
+      player,
+      position: {
+        x: Number(player.position.x),
+        y: Number(player.position.y),
+        z: Number(player.position.z)
+      },
+      respawnAt: now + Medical.DOWNED_TIMEOUT_MS,
+      incidentId: null
+    };
+    medicalDownedPlayers.set(player.id, patientState);
+  }
+  showMedicalDownedScreen(player, patientState, now);
+  return true;
 }
 
 function beginMedicalAdrenalineUse(player) {
@@ -6905,10 +6947,15 @@ function fuelTruckerVehicleSpawnPosition() {
       y: GasStations.DEPOT.position.y + offset.y,
       z: GasStations.DEPOT.position.z
     };
+    const trailerPosition = fuelTruckerTrailerSpawnPosition(
+      position,
+      GasStations.DEPOT.heading
+    );
     let occupied = false;
     mp.vehicles.forEach((vehicle) => {
       if (vehicle.dimension === 0 &&
-          distanceSquared(vehicle.position, position) < 64) {
+          (distanceSquared(vehicle.position, position) < 64 ||
+            distanceSquared(vehicle.position, trailerPosition) < 64)) {
         occupied = true;
       }
     });
@@ -6918,9 +6965,21 @@ function fuelTruckerVehicleSpawnPosition() {
 }
 
 function destroyFuelTruckerVehicle(route) {
+  if (route && route.trailer && mp.vehicles.exists(route.trailer)) {
+    route.trailer.destroy();
+  }
   if (route && route.vehicle && mp.vehicles.exists(route.vehicle)) {
     route.vehicle.destroy();
   }
+}
+
+function fuelTruckerTrailerSpawnPosition(position, heading) {
+  const radians = Number(heading) * Math.PI / 180;
+  return {
+    x: position.x - Math.sin(radians) * 9,
+    y: position.y - Math.cos(radians) * 9,
+    z: position.z
+  };
 }
 
 function releaseFuelTruckerRoute(player, staticId, notify) {
@@ -6987,6 +7046,7 @@ function startFuelTruckerOrder(player, orderId) {
   }
 
   let vehicle;
+  let trailer;
   try {
     vehicle = mp.vehicles.new(
       mp.joaat('phantom'),
@@ -6999,30 +7059,39 @@ function startFuelTruckerOrder(player, orderId) {
         engine: true
       }
     );
+    if (!vehicle) throw new Error('RAGE:MP could not create the work truck.');
+    const trailerPosition = fuelTruckerTrailerSpawnPosition(
+      position,
+      GasStations.DEPOT.heading
+    );
+    trailer = mp.vehicles.new(
+      mp.joaat('tanker'),
+      new mp.Vector3(trailerPosition.x, trailerPosition.y, trailerPosition.z),
+      {
+        heading: GasStations.DEPOT.heading,
+        dimension: 0,
+        locked: false,
+        engine: false
+      }
+    );
+    if (!trailer) throw new Error('RAGE:MP could not create the tanker trailer.');
   } catch (error) {
+    if (trailer && mp.vehicles.exists(trailer)) trailer.destroy();
+    if (vehicle && mp.vehicles.exists(vehicle)) vehicle.destroy();
     try {
       gasStationManager.releaseOrder(orderId, staticId);
     } catch (releaseError) {
-      console.error('[RageRP trucker] Could not return an order after truck creation failed:', releaseError);
+      console.error('[RageRP trucker] Could not return an order after vehicle creation failed:', releaseError);
     }
-    console.error('[RageRP trucker] Could not spawn the work truck:', error);
+    console.error('[RageRP trucker] Could not spawn the truck and tanker trailer:', error);
     phoneNotice(player, 'Не удалось создать служебный бензовоз. Заказ возвращён в список.');
-    return false;
-  }
-  if (!vehicle) {
-    try {
-      gasStationManager.releaseOrder(orderId, staticId);
-    } catch (error) {
-      console.error('[RageRP trucker] Could not return an order after truck creation failed:', error);
-    }
-    phoneNotice(player, 'RAGE:MP не смог выдать служебный бензовоз.');
     return false;
   }
 
   try {
     player.putIntoVehicle(vehicle, -1);
   } catch (error) {
-    vehicle.destroy();
+    destroyFuelTruckerVehicle({ vehicle, trailer });
     try {
       gasStationManager.releaseOrder(orderId, staticId);
     } catch (releaseError) {
@@ -7035,7 +7104,7 @@ function startFuelTruckerOrder(player, orderId) {
 
   const station = gasStationManager.stationById(assignment.stationId);
   if (!station) {
-    vehicle.destroy();
+    destroyFuelTruckerVehicle({ vehicle, trailer });
     try {
       gasStationManager.releaseOrder(orderId, staticId);
     } catch (error) {
@@ -7048,13 +7117,17 @@ function startFuelTruckerOrder(player, orderId) {
     orderId,
     stationId: assignment.stationId,
     driverStaticId: staticId,
-    vehicle
+    vehicle,
+    trailer
   };
   fuelTruckerRoutes.set(player.id, route);
+  player.call('ragerp:trucker:attach-trailer', [vehicle.id, trailer.id]);
   player.call('ragerp:trucker:route', [JSON.stringify({
     orderId,
     stationName: station.name,
-    position: station.position
+    position: station.position,
+    vehicleId: vehicle.id,
+    trailerId: trailer.id
   })]);
   message(player, `Бензовоз выдан. Доставь ${GasStations.FUEL_ORDER_LITERS} л на «${station.name}».`);
   updatePhone(player, { jobs: courierJobPhoneState(player) });
@@ -7089,7 +7162,7 @@ function handleCourierJobAction(player, action, data) {
     applicationMap.set(player.id, { jobId: data.jobId, createdAt: Date.now() });
     const location = data.jobId === 'courier'
       ? Courier.OFFICE.position
-      : GasStations.DEPOT.position;
+      : GasStations.DEPOT.employmentPosition;
     player.call('ragerp:phone:waypoint', [JSON.stringify({
       x: location.x,
       y: location.y
@@ -7103,7 +7176,7 @@ function handleCourierJobAction(player, action, data) {
     if (data.jobId === 'courier' && isAtCourierOffice(player)) {
       openCourierEmploymentOffer(player);
     } else if (data.jobId === 'fuel-trucker' && isAtFuelTruckerDepot(player)) {
-      openTruckerEmploymentOffer(player);
+      openTruckerEmploymentPhone(player, true);
     } else {
       closePhoneForJob(player);
     }
@@ -7919,18 +7992,25 @@ mp.events.add('ragerp:trucker:deliver', (player) => {
   const character = account && account.character;
   const route = fuelTruckerRoutes.get(player.id);
   if (!character || character.job !== 'fuel-trucker' || !route ||
-      player.dimension !== 0 || player.vehicle) {
-    message(player, 'Нет активного груза для выгрузки.');
+      !route.vehicle || !player.vehicle ||
+      player.dimension !== 0 || player.vehicle.id !== route.vehicle.id) {
+    message(player, 'Подъедь к метке сдачи на служебном тягаче с цистерной.');
     return;
   }
   const station = gasStationManager.stationById(route.stationId);
   const vehicle = route.vehicle;
+  const trailer = route.trailer;
   if (!station || !vehicle || !mp.vehicles.exists(vehicle) ||
+      !trailer || !mp.vehicles.exists(trailer) ||
       vehicle.dimension !== 0 ||
-      distanceSquared(player.position, station.position) >
-        GasStations.INTERACTION_RADIUS * GasStations.INTERACTION_RADIUS ||
-      distanceSquared(vehicle.position, station.position) > 30 * 30) {
-    message(player, 'Подойди к АЗС и припаркуй рядом служебный бензовоз.');
+      trailer.dimension !== 0 ||
+      distanceSquared(vehicle.position, station.position) >
+        TRUCKER_DELIVERY_TRUCK_RADIUS * TRUCKER_DELIVERY_TRUCK_RADIUS ||
+      distanceSquared(trailer.position, station.position) >
+        TRUCKER_DELIVERY_TRAILER_RADIUS * TRUCKER_DELIVERY_TRAILER_RADIUS ||
+      distanceSquared(trailer.position, vehicle.position) >
+        TRUCKER_DELIVERY_COMBINATION_RADIUS * TRUCKER_DELIVERY_COMBINATION_RADIUS) {
+    message(player, 'Поставь тягач и цистерну в зелёную зону разгрузки у АЗС.');
     return;
   }
 
@@ -8086,7 +8166,7 @@ mp.events.add('ragerp:client:ui-ready', (player) => {
     radius: Courier.OFFICE_INTERACTION_RADIUS
   })]);
   player.call('ragerp:jobs:trucker:depot:location', [JSON.stringify({
-    position: GasStations.DEPOT.position,
+    position: GasStations.DEPOT.employmentPosition,
     radius: GasStations.DEPOT.radius
   })]);
   player.call('ragerp:dealership:location', [JSON.stringify({
@@ -8973,12 +9053,11 @@ function openCourierEmploymentOffer(player) {
   return true;
 }
 
-function openTruckerEmploymentOffer(player) {
+function openTruckerEmploymentPhone(player, force) {
   const character = characterFor(player);
   const application = truckerApplications.get(player.id);
-  if (!character || character.job !== 'unemployed' || !application ||
-      application.jobId !== 'fuel-trucker' || !isAtFuelTruckerDepot(player) ||
-      truckerDepotVisits.has(player.id)) {
+  if (!character || !isAtFuelTruckerDepot(player) || player.vehicle ||
+      (truckerDepotVisits.has(player.id) && !force)) {
     return false;
   }
   if (openInventories.has(player.id) || openDealerships.has(player.id) ||
@@ -8989,7 +9068,13 @@ function openTruckerEmploymentOffer(player) {
   }
 
   truckerDepotVisits.add(player.id);
-  const jobs = courierJobPhoneState(player, { showOffer: true });
+  const jobs = courierJobPhoneState(player, {
+    showOffer: Boolean(
+      character.job === 'unemployed' &&
+      application &&
+      application.jobId === 'fuel-trucker'
+    )
+  });
   if (openPhones.has(player.id)) {
     player.call('ragerp:phone:job-offer', [JSON.stringify(Object.assign(
       phoneStateFor(player),
@@ -9018,11 +9103,13 @@ mp.events.add('ragerp:jobs:office:leave', (player) => {
 });
 
 mp.events.add('ragerp:jobs:trucker:depot:request', (player) => {
-  openTruckerEmploymentOffer(player);
+  openTruckerEmploymentPhone(player);
 });
 
 mp.events.add('ragerp:jobs:trucker:depot:leave', (player) => {
-  if (!isAtFuelTruckerDepot(player)) truckerDepotVisits.delete(player.id);
+  if (player.vehicle || !isAtFuelTruckerDepot(player)) {
+    truckerDepotVisits.delete(player.id);
+  }
 });
 
 mp.events.add('ragerp:phone:call:answer', (player, callId, accepted) => {
@@ -9290,6 +9377,11 @@ mp.events.add('ragerp:medical:treat', (player, targetId) => {
 
 mp.events.add('ragerp:medical:downed-action', (player, action) => {
   handleMedicalDownedAction(player, action);
+});
+
+mp.events.add('ragerp:medical:death', (player) => {
+  if (Number(player.health) > 0 || medicalDownedPlayers.has(player.id)) return;
+  registerDownedPlayer(player, Date.now());
 });
 
 mp.events.add('ragerp:medical:interact', (player, incidentId) => {
@@ -10475,26 +10567,7 @@ mp.events.add('playerDeath', (player) => {
     return;
   }
 
-  const now = Date.now();
-  const patientState = {
-    player,
-    position: {
-      x: Number(player.position.x),
-      y: Number(player.position.y),
-      z: Number(player.position.z)
-    },
-    respawnAt: now + Medical.DOWNED_TIMEOUT_MS,
-    incidentId: null
-  };
-  medicalDownedPlayers.set(player.id, patientState);
-  player.call('ragerp:medical:downed', [JSON.stringify({
-    name: `${account.character.firstName} ${account.character.lastName}`,
-    remainingMs: Medical.DOWNED_TIMEOUT_MS,
-    adrenalineCount: Inventory.countItems(
-      ensureCharacterInventory(account.character),
-      'adrenaline'
-    )
-  })]);
+  registerDownedPlayer(player, Date.now());
 });
 
 mp.events.add('playerQuit', (player) => {

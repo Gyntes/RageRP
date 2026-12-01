@@ -19,6 +19,7 @@ const FUEL_TAX_PERCENT = 10;
 const INTERACTION_RADIUS = 8;
 const DEPOT = Object.freeze({
   position: Object.freeze({ x: 844.8, y: -3202.7, z: 5.9 }),
+  employmentPosition: Object.freeze({ x: 844.8, y: -3207.7, z: 5.9 }),
   heading: 90,
   radius: 8
 });
