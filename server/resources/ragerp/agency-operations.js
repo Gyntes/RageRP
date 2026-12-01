@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const STATE_VERSION = 3;
+const STATE_VERSION = 4;
 const STATIC_ID_PATTERN = /^\d{3}-\d{3}$/;
 const ID_PATTERN = /^[a-f0-9]{24}$/i;
 const MAX_ACTIVE_SUPPLY_ORDERS = 50;
@@ -32,6 +32,7 @@ const FACTION_IDS = new Set([
   'army',
   'fso'
 ]);
+const UNIFORM_FACTION_IDS = new Set([...FACTION_IDS, 'rosgvardiya']);
 const SUPPLY_FACTION_IDS = new Set(FACTION_IDS);
 const SUPPLY_ITEMS = Object.freeze({
   medkit: 'Аптечка',
@@ -122,7 +123,8 @@ function initialState() {
     stocks: {},
     supplyOrders: [],
     escorts: [],
-    posts: []
+    posts: [],
+    uniformRooms: {}
   };
 }
 
@@ -171,7 +173,7 @@ function validEscort(escort, legacy) {
 }
 
 function validState(state) {
-  if (!isRecord(state) || ![1, 2, STATE_VERSION].includes(state.version) ||
+  if (!isRecord(state) || ![1, 2, 3, STATE_VERSION].includes(state.version) ||
       !isRecord(state.depots) || !isRecord(state.stocks) ||
       !(state.supplyHub === undefined || state.supplyHub === null ||
         isValidPosition(state.supplyHub)) ||
@@ -181,10 +183,11 @@ function validState(state) {
       !Array.isArray(state.escorts) ||
       state.escorts.length > MAX_STORED_RECORDS ||
       !state.escorts.every((escort) => validEscort(escort, state.version === 1)) ||
-      (state.version === STATE_VERSION &&
+      (state.version >= 3 &&
         (!Array.isArray(state.posts) ||
           state.posts.length > MAX_AGENCY_POSTS ||
-          !state.posts.every(validAgencyPost)))) {
+          !state.posts.every(validAgencyPost))) ||
+      (state.version === STATE_VERSION && !isRecord(state.uniformRooms))) {
     return false;
   }
 
@@ -200,7 +203,11 @@ function validState(state) {
       quantity >= 0 && quantity <= MAX_STOCK_PER_ITEM
     )
   );
-  return depotsValid && stocksValid;
+  const uniformRoomsValid = Object.entries(state.uniformRooms || {}).every(
+    ([factionId, position]) =>
+      UNIFORM_FACTION_IDS.has(factionId) && isValidPosition(position)
+  );
+  return depotsValid && stocksValid && uniformRoomsValid;
 }
 
 class AgencyOperationsManager {
@@ -290,6 +297,11 @@ class AgencyOperationsManager {
           destination: copyPosition(escort.destination)
         };
       }),
+      uniformRooms: Object.fromEntries(
+        Object.entries(state.uniformRooms || {}).map(([factionId, position]) =>
+          [factionId, copyPosition(position)]
+        )
+      ),
       posts: Array.isArray(state.posts)
         ? state.posts.map((post) => ({
           ...post,
@@ -321,6 +333,32 @@ class AgencyOperationsManager {
     };
     this.saveState({ ...this.state, depots });
     return { position: copyPosition(depots[factionId]) };
+  }
+
+  setUniformRoom(factionId, position) {
+    if (!UNIFORM_FACTION_IDS.has(factionId) || !isValidPosition(position)) {
+      return { error: 'invalid-uniform-room' };
+    }
+
+    const uniformRooms = {
+      ...(this.state.uniformRooms || {}),
+      [factionId]: copyPosition(position)
+    };
+    this.saveState({ ...this.state, uniformRooms });
+    return { position: copyPosition(uniformRooms[factionId]) };
+  }
+
+  uniformRoom(factionId) {
+    const position = (this.state.uniformRooms || {})[factionId];
+    return position ? copyPosition(position) : null;
+  }
+
+  uniformRooms() {
+    return Object.fromEntries(
+      Object.entries(this.state.uniformRooms || {}).map(([factionId, position]) =>
+        [factionId, copyPosition(position)]
+      )
+    );
   }
 
   setPost(factionId, type, name, position, heading) {
@@ -808,6 +846,7 @@ module.exports = {
   ESCORT_RADIUS_METERS,
   MAX_AGENCY_POSTS,
   MAX_ORDER_QUANTITY,
+  UNIFORM_FACTION_IDS: Object.freeze(Array.from(UNIFORM_FACTION_IDS)),
   SUPPLY_FACTION_IDS: Object.freeze(Array.from(SUPPLY_FACTION_IDS)),
   SUPPLY_ITEMS
 };

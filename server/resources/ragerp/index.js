@@ -16,6 +16,8 @@ const VehicleTheftConfig = require('./vehicle-theft.config');
 const PersonalVehicles = require('./personal-vehicles');
 const AdminTestVehicles = require('./admin-test-vehicles');
 const Factions = require('./factions');
+const FactionPayroll = require('./faction-payroll');
+const FactionUniforms = require('./faction-uniforms');
 const AgencyOperations = require('./agency-operations');
 const Mchs = require('./mchs');
 const Police = require('./police');
@@ -37,6 +39,7 @@ const TRUCKER_DELIVERY_TRUCK_RADIUS = 12;
 const TRUCKER_DELIVERY_TRAILER_RADIUS = 20;
 const TRUCKER_DELIVERY_COMBINATION_RADIUS = 35;
 const sessions = new Map();
+const FACTION_UNIFORM_ROOM_RADIUS_METERS = 3;
 const courierRoutes = new Map();
 const courierActionCooldowns = new Map();
 const courierApplications = new Map();
@@ -64,6 +67,7 @@ const phoneMessageCooldowns = new Map();
 const factionActionCooldowns = new Map();
 const agencyActionCooldowns = new Map();
 const agencyDutySessions = new Map();
+const factionUniformTimeTracker = new FactionPayroll.UniformTimeTracker();
 const agencyPracticeRangeTargets = new Map();
 const agencyPracticeRangeObjects = new Map();
 const agencyPracticeRangeTargetPositions = new Map();
@@ -532,6 +536,62 @@ function checkpointPlayerPlaytime(player, now) {
 
 function characterFor(player) {
   return getAccount(player).character;
+function factionUniformSessionMatches(account, session) {
+  const character = account && account.character;
+  if (!character || character.job !== 'unemployed') return false;
+  const membership = factionManager.membership(character, 'faction');
+  if (!membership || membership.id !== session.factionId) return false;
+  const rank = factionManager.rankFor(character, 'faction');
+  return Boolean(rank && rank.id === session.rankId);
+}
+
+function stopInvalidFactionUniformSession(player, character) {
+  factionUniformTimeTracker.stop(player.id);
+  try {
+    if (character && character.appearance) {
+      applyAppearance(player, character.appearance);
+    }
+    message(player, 'Форма снята: изменилось ведомство, звание или статус работы.');
+  } catch (error) {
+    console.error('[RageRP payroll] Could not restore appearance after uniform eligibility changed:', error);
+    message(player, 'Начисление времени в форме остановлено, но не удалось восстановить внешний вид.');
+  }
+}
+
+function checkpointFactionUniformOnDisconnect(player, now) {
+  const session = factionUniformTimeTracker.session(player.id);
+  if (!session) return null;
+
+  const account = getAccount(player);
+  const character = account && account.character;
+  if (!factionUniformSessionMatches(account, session)) {
+    factionUniformTimeTracker.stop(player.id);
+    return null;
+  }
+
+  let checkpoint;
+  let payrollResult;
+  try {
+    checkpoint = factionUniformTimeTracker.checkpoint(player.id, character, now);
+    payrollResult = FactionPayroll.processFactionPayroll(
+      account,
+      checkpoint.uniformTimeMs,
+      factionManager
+    );
+  } catch (error) {
+    factionUniformTimeTracker.stop(player.id);
+    console.error('[RageRP payroll] Could not checkpoint uniform time on disconnect:', error);
+    return null;
+  }
+
+  factionUniformTimeTracker.stop(player.id);
+  return {
+    account,
+    changed: checkpoint.changed || payrollResult.changed,
+    payrollRollback: payrollResult.rollback || null
+  };
+}
+
 }
 
 function ensureCharacterInventory(character) {
@@ -2667,7 +2727,9 @@ function spawnPlayer(player, character, positionOverride) {
       }
     }
   }
+  player.setClothes(9, 0, 0, 0);
 
+  player.clearProp(0);
   player.spawn(new mp.Vector3(position.x, position.y, position.z));
   player.health = Medical.REVIVE_HEALTH;
   if (character) restoreInventoryWeapons(player, ensureCharacterInventory(character));
@@ -2707,10 +2769,10 @@ function showHelp(player) {
   if (isSupplyFactionMember(player)) {
     message(player, 'Ведомственное снабжение: /supply request <medkit|armor_vest|pistol|carbine> <количество>, /supply stock, /supply take <предмет> <количество>.');
   }
-  message(player, 'Фракции: /faction invite <faction|org> <статик ID>, /faction accept|decline <ID>, /faction leave <faction|org>.');
+  message(player, 'Фракции: /faction invite <faction|org> <статик ID>, /faction accept|decline <ID>, /faction leave <faction|org>, /faction uniform — надеть или снять форму у раздевалки.');
   if (adminIsAuthorized(player)) {
     message(player, '/factionadmin createorg <статик ID лидера> <название> или /factionadmin setrank <faction|org> <ID группы> <статик ID> <ранг; для настраиваемых фракций — ID звания из планшета>.');
-    message(player, '/agencyadmin depot <ID фракции> — склад; supply-hub — загрузка ВС РФ; post <army|rosgvardiya> <base|range|checkpoint|tower|headquarters> <название> — пост на текущих координатах; posts, remove-post <ID>.');
+    message(player, '/agencyadmin uniformroom <фракция> — настроить раздевалку здесь; uniformrooms — список; depot <ID фракции> — склад; supply-hub — загрузка ВС РФ; post <army|rosgvardiya> <base|range|checkpoint|tower|headquarters> <название> — пост на текущих координатах; posts, remove-post <ID>.');
   }
   message(player, '/conviction <статик ID> <месяцев> <причина> — добавить приговор (для разрешённых ID)');
   message(player, 'Телефон: стрелка вверх или Tab. Доступны SMS, банк, GPS, вакансии, такси и объявления.');
@@ -2964,7 +3026,15 @@ function refreshOpenFactionPanels() {
 
 function updateOnlineFactionMember(staticId) {
   const online = findOnlinePlayerByStaticId(staticId);
-  if (online) updateHud(online.player);
+  if (!online) return;
+  updateHud(online.player);
+  const session = factionUniformTimeTracker.session(online.player.id);
+  if (session && !factionUniformSessionMatches(getAccount(online.player), session)) {
+    stopInvalidFactionUniformSession(
+      online.player,
+      characterFor(online.player)
+    );
+  }
 }
 
 function notifyOnlineFactionMember(staticId, text) {
@@ -5404,6 +5474,49 @@ function handleAgencyAdminCommand(player, args) {
       message(
         player,
         `${post.id}: ${agencyFactionName(post.factionId)} · ${labels[post.type]} «${post.name}» · ${formatPolicePosition(post.position)}.`
+  if (action === 'uniformroom' && args.length === 2) {
+    if (player.dimension !== 0 || !isValidPosition(player.position)) {
+      message(player, 'Раздевалку можно настроить только в обычном игровом мире.');
+      return;
+    }
+    const factionId = factionIdFromInput(args[1]);
+    if (!factionId ||
+        !FactionUniforms.SUPPORTED_FACTION_IDS.includes(factionId)) {
+      message(player, 'Укажи государственную фракцию, например army или police.');
+      return;
+    }
+    const result = agencyOperationsManager.setUniformRoom(factionId, player.position);
+    if (result.error) {
+      message(player, 'Не удалось сохранить раздевалку.');
+      return;
+    }
+    message(
+      player,
+      `Раздевалка ${agencyFactionName(factionId)} сохранена: ${formatPolicePosition(result.position)}.`
+    );
+    return;
+  }
+
+  if (action === 'uniformrooms' && args.length === 1) {
+    const rooms = FactionUniforms.SUPPORTED_FACTION_IDS
+      .map((factionId) => ({
+        factionId,
+        position: agencyOperationsManager.uniformRoom(factionId)
+      }))
+      .filter((entry) => entry.position);
+    if (!rooms.length) {
+      message(player, 'Раздевалки ведомств не настроены.');
+      return;
+    }
+    rooms.forEach(({ factionId, position }) => {
+      message(
+        player,
+        `${agencyFactionName(factionId)} (${factionId}): ${formatPolicePosition(position)}.`
+      );
+    });
+    return;
+  }
+
       );
     });
     return;
@@ -5462,7 +5575,7 @@ function handleAgencyAdminCommand(player, args) {
   }
 
   if (action !== 'depot' || args.length !== 2) {
-    message(player, 'Использование: /agencyadmin depot <ID>, supply-hub, depots, post <фракция> <тип> <название>, posts [фракция], remove-post <ID>.');
+    message(player, 'Использование: /agencyadmin uniformroom <фракция>, uniformrooms, depot <ID>, supply-hub, depots, post <фракция> <тип> <название>, posts [фракция], remove-post <ID>.');
     return;
   }
   if (player.dimension !== 0 || !isValidPosition(player.position)) {
@@ -6259,11 +6372,202 @@ function handleFactionCommand(player, args) {
     if (!result.ok) {
       notifyFactionPlayer(player, result.error);
       return;
+function currentFactionUniformTime(character) {
+  const value = character.factionSalaryUniformTimeMs;
+  if (value === undefined) return 0;
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error('The saved uniform time is invalid.');
+  }
+  return value;
+}
+
+function restoreFactionUniformTime(character, hadSavedTime, previousValue) {
+  if (hadSavedTime) character.factionSalaryUniformTimeMs = previousValue;
+  else delete character.factionSalaryUniformTimeMs;
+}
+
+function factionSalaryNotice(player, payout) {
+  if (!payout) return;
+  message(
+    player,
+    `Зарплата ${formatMoney(payout.amount)} зачислена на банковский счёт. ` +
+      `Ведомство: ${payout.factionName}; звание: ${payout.rankName}; ` +
+      `периодов: ${payout.periods}.`
+  );
+}
+
+function handleFactionUniformCommand(player) {
+  const character = requireCharacter(player);
+  if (!character) return;
+
+  const details = factionMemberDetails(player);
+  if (!details ||
+      !FactionUniforms.SUPPORTED_FACTION_IDS.includes(details.membership.id)) {
+    message(player, 'Форма доступна только сотрудникам государственных фракций.');
+    return;
+  }
+  if (player.dimension !== 0 || !isValidPosition(player.position)) {
+    message(player, 'Переодеться можно только в раздевалке обычного игрового мира.');
+    return;
+  }
+  const room = agencyOperationsManager.uniformRoom(details.membership.id);
+  if (!room) {
+    message(player, 'Раздевалка фракции не настроена администратором.');
+    return;
+  }
+  if (distanceSquared(player.position, room) >
+      FACTION_UNIFORM_ROOM_RADIUS_METERS * FACTION_UNIFORM_ROOM_RADIUS_METERS) {
+    message(player, 'Подойди к раздевалке своей фракции.');
+    return;
+  }
+
+  const now = Date.now();
+  const session = factionUniformTimeTracker.session(player.id);
+  if (session &&
+      session.factionId === details.membership.id &&
+      session.rankId === details.rank.id) {
+    if (!factionUniformSessionMatches(getAccount(player), session)) {
+      stopInvalidFactionUniformSession(player, character);
+      return;
+    }
+    const hadSavedTime = Object.prototype.hasOwnProperty.call(
+      character,
+      'factionSalaryUniformTimeMs'
+    );
+    const previousUniformTime = character.factionSalaryUniformTimeMs;
+    let checkpoint;
+    let payrollResult;
+    try {
+      checkpoint = factionUniformTimeTracker.checkpoint(player.id, character, now);
+      payrollResult = FactionPayroll.processFactionPayroll(
+        getAccount(player),
+        checkpoint.uniformTimeMs,
+        factionManager
+      );
+      applyAppearance(player, character.appearance);
+    } catch (error) {
+      if (payrollResult && payrollResult.rollback) {
+        FactionPayroll.rollbackFactionPayroll(getAccount(player), payrollResult.rollback);
+      }
+      restoreFactionUniformTime(character, hadSavedTime, previousUniformTime);
+      try {
+        FactionUniforms.applyUniform(
+          player,
+          details.membership.id,
+          character.appearance.gender,
+          details.rank.tier
+        );
+      } catch (restoreError) {
+        factionUniformTimeTracker.stop(player.id);
+        console.error('[RageRP payroll] Could not restore the faction uniform:', restoreError);
+      }
+      console.error('[RageRP payroll] Could not finish the uniform session:', error);
+      message(player, 'Не удалось снять форму и сохранить расчёт зарплаты.');
+      return;
+    }
+
+    factionUniformTimeTracker.stop(player.id);
+    try {
+      saveAccounts();
+    } catch (error) {
+      if (payrollResult.rollback) {
+        FactionPayroll.rollbackFactionPayroll(getAccount(player), payrollResult.rollback);
+      }
+      try {
+        FactionUniforms.applyUniform(
+          player,
+          details.membership.id,
+          character.appearance.gender,
+          details.rank.tier
+        );
+        factionUniformTimeTracker.start(
+          player.id,
+          details.membership.id,
+          details.rank.id,
+          now
+        );
+      } catch (restoreError) {
+        console.error('[RageRP payroll] Could not restore the uniform session:', restoreError);
+      }
+      console.error('[RageRP payroll] Could not save the uniform session:', error);
+      message(player, 'Не удалось сохранить расчёт. Форма оставлена включённой.');
+      return;
+    }
+
+    message(player, 'Форма снята. Начисление времени зарплаты приостановлено.');
+    factionSalaryNotice(player, payrollResult.payout);
+    return;
+  }
+
+  if (session) {
+    try {
+      applyAppearance(player, character.appearance);
+      factionUniformTimeTracker.stop(player.id);
+    } catch (error) {
+      console.error('[RageRP payroll] Could not remove an outdated faction uniform:', error);
+      message(player, 'Не удалось снять форму предыдущей фракции.');
+      return;
+    }
+  }
+  if (character.job !== 'unemployed') {
+    message(player, 'Сначала закончи текущую работу, затем переоденься в форму фракции.');
+    return;
+  }
+
+  const hadSavedTime = Object.prototype.hasOwnProperty.call(
+    character,
+    'factionSalaryUniformTimeMs'
+  );
+  const previousUniformTime = character.factionSalaryUniformTimeMs;
+  let payrollResult;
+  try {
+    const uniformTimeMs = currentFactionUniformTime(character);
+    character.factionSalaryUniformTimeMs = uniformTimeMs;
+    FactionUniforms.applyUniform(
+      player,
+      details.membership.id,
+      character.appearance.gender,
+      details.rank.tier
+    );
+    payrollResult = FactionPayroll.processFactionPayroll(
+      getAccount(player),
+      uniformTimeMs,
+      factionManager
+    );
+    saveAccounts();
+  } catch (error) {
+    if (payrollResult && payrollResult.rollback) {
+      FactionPayroll.rollbackFactionPayroll(getAccount(player), payrollResult.rollback);
+    }
+    restoreFactionUniformTime(character, hadSavedTime, previousUniformTime);
+    try {
+      applyAppearance(player, character.appearance);
+    } catch (restoreError) {
+      console.error('[RageRP payroll] Could not restore appearance after uniform error:', restoreError);
+    }
+    console.error('[RageRP payroll] Could not issue a faction uniform:', error);
+    message(player, 'Не удалось выдать форму. Попробуй ещё раз.');
+    return;
+  }
+
+  factionUniformTimeTracker.start(
+    player.id,
+    details.membership.id,
+    details.rank.id,
+    now
+  );
+  message(player, 'Форма выдана. Зарплатное время начисляется, пока ты онлайн и в форме.');
+}
+
     }
 
     notifyFactionPlayer(
       player,
       action === 'accept'
+  if (action === 'uniform' && args.length === 1) {
+    handleFactionUniformCommand(player);
+    return;
+  }
         ? `Ты вступил в «${result.entityName}».`
         : 'Приглашение отклонено.'
     );
@@ -6285,12 +6589,12 @@ function handleFactionCommand(player, args) {
     }
 
     notifyFactionPlayer(player, `Ты покинул «${result.entityName}».`);
-    updateHud(player);
+    updateOnlineFactionMember(factionStaticId(player));
     refreshOpenFactionPanels();
     return;
   }
 
-  message(player, 'Используй /faction, /faction invite, /faction accept|decline или /faction leave.');
+  message(player, 'Команды: /faction, /faction invite, /faction accept|decline, /faction leave, /faction uniform.');
 }
 
 function handleFactionAdminCommand(player, args) {
@@ -7256,6 +7560,10 @@ function handleCourierJobAction(player, action, data) {
       try {
         applyAppearance(player, character.appearance);
       } catch (restoreError) {
+    if (factionUniformTimeTracker.session(player.id)) {
+      phoneNotice(player, 'Сними форму фракции в раздевалке перед трудоустройством.');
+      return true;
+    }
         console.error('[RageRP courier] Could not restore appearance after uniform failure:', restoreError);
       }
       phoneNotice(player, 'Не удалось применить форму. Трудоустройство не оформлено.');
@@ -8532,7 +8840,7 @@ mp.events.add('ragerp:factions:action', (player, action, payload) => {
           ? `Ты вступил в «${result.entityName}».`
           : 'Приглашение отклонено.'
       );
-      if (action === 'accept') updateHud(player);
+      if (action === 'accept') updateOnlineFactionMember(staticId);
       sendMchsIncidentState(player);
       refreshOpenFactionPanels();
       return;
@@ -8550,7 +8858,7 @@ mp.events.add('ragerp:factions:action', (player, action, payload) => {
         return;
       }
       notifyFactionPlayer(player, `Ты покинул «${result.entityName}».`);
-      updateHud(player);
+      updateOnlineFactionMember(staticId);
       sendMchsIncidentState(player);
       refreshOpenFactionPanels();
       return;
@@ -8635,6 +8943,7 @@ mp.events.add('ragerp:mchs:interact', (player, incidentId) => {
 mp.events.add('ragerp:home:interact', (player) => {
   handleHousingInteraction(player);
 });
+      updateOnlineFactionMember(targetStaticId);
 
 mp.events.add('ragerp:business:request-open', (player) => {
   openBusinessPanel(player);
@@ -10571,7 +10880,9 @@ mp.events.add('playerDeath', (player) => {
 });
 
 mp.events.add('playerQuit', (player) => {
-  const playtimeUpdated = checkpointPlayerPlaytime(player, Date.now());
+  const disconnectAt = Date.now();
+  const playtimeUpdated = checkpointPlayerPlaytime(player, disconnectAt);
+  const uniformCheckpoint = checkpointFactionUniformOnDisconnect(player, disconnectAt);
   let policeStateChanged = false;
   courierRoutes.delete(player.id);
   courierActionCooldowns.delete(player.id);
@@ -10691,7 +11002,8 @@ mp.events.add('playerQuit', (player) => {
   businessActionCooldowns.delete(player.id);
   openRefuelMenus.delete(player.id);
   refuelPurchaseCooldowns.delete(player.id);
-  if (playtimeUpdated || policeStateChanged) {
+  if (playtimeUpdated || policeStateChanged ||
+      (uniformCheckpoint && uniformCheckpoint.changed)) {
     try {
       saveAccounts();
     } catch (error) {
@@ -10751,6 +11063,12 @@ mp.events.add('playerQuit', (player) => {
     const vehicle = spawned.entity;
     if (vehicle && mp.vehicles.exists(vehicle)) {
       clearVehicleRuntimeState(vehicle);
+      if (uniformCheckpoint && uniformCheckpoint.payrollRollback) {
+        FactionPayroll.rollbackFactionPayroll(
+          uniformCheckpoint.account,
+          uniformCheckpoint.payrollRollback
+        );
+      }
       unregisterVehicleFuel(vehicle);
       vehicle.destroy();
     }
@@ -10854,7 +11172,11 @@ setInterval(() => {
     try {
       saveAccounts();
     } catch (error) {
-      console.error('[RageRP media] Could not save playtime:', error);
+      salaryRollbacks.forEach(({ account, rollback }) => {
+        FactionPayroll.rollbackFactionPayroll(account, rollback);
+      });
+      console.error('[RageRP payroll] Could not save playtime or uniform salary:', error);
+      return;
     }
   }
 }, 60000);
@@ -10903,9 +11225,49 @@ setInterval(() => {
 
   const site = Mchs.AUTO_FIRE_SITES[
     Math.floor(Math.random() * Mchs.AUTO_FIRE_SITES.length)
+  const salaryPayments = [];
+  const salaryRollbacks = [];
   ];
   const incident = mchsManager.createIncident({
     source: 'automatic',
+    const session = factionUniformTimeTracker.session(player.id);
+    if (!session) return;
+    if (!factionUniformSessionMatches(account, session)) {
+      stopInvalidFactionUniformSession(
+        player,
+        account && account.character
+      );
+      return;
+    }
+
+    try {
+      const uniformCheckpoint = factionUniformTimeTracker.checkpoint(
+        player.id,
+        account.character,
+        now
+      );
+      const result = FactionPayroll.processFactionPayroll(
+        account,
+        uniformCheckpoint.uniformTimeMs,
+        factionManager
+      );
+      if (uniformCheckpoint.changed || result.changed) changed = true;
+      if (result.changed && result.rollback) {
+        salaryRollbacks.push({ account, rollback: result.rollback });
+      }
+      if (result.payout) {
+        salaryPayments.push({
+          player,
+          account,
+          payout: result.payout
+        });
+      }
+    } catch (error) {
+      console.error(
+        `[RageRP payroll] Could not process uniform salary for ${player.name}:`,
+        error
+      );
+    }
     siteId: site.id,
     position: site.position
   }, now);
@@ -10914,3 +11276,11 @@ setInterval(() => {
   notifyMchsMembers(`Автоматическая пожарная тревога: ${site.name}.`);
   broadcastMchsIncidentState();
 }, 5 * 60 * 1000);
+  salaryPayments.forEach(({ player, payout }) => {
+    message(
+      player,
+      `Зарплата ${formatMoney(payout.amount)} зачислена на банковский счёт. ` +
+        `Ведомство: ${payout.factionName}; звание: ${payout.rankName}; ` +
+        `периодов: ${payout.periods}.`
+    );
+  });

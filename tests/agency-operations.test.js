@@ -277,7 +277,7 @@ test('legacy FSO-originated open escort requests are closed during storage migra
   assert.equal(migrated.escortsFor('100-002').length, 0);
   assert.equal(migrated.state.escorts[0].status, 'cancelled');
   assert.equal(migrated.depot('government').x, 500);
-  assert.equal(migrated.state.version, 3);
+  assert.equal(migrated.state.version, 4);
 });
 
 test('agency posts persist, update by name, and reject unsupported faction types', (context) => {
@@ -320,6 +320,27 @@ test('agency posts persist, update by name, and reject unsupported faction types
   assert.equal(restored.post(first.post.id), null);
 });
 
+test('faction uniform rooms persist and reject non-government groups', (context) => {
+  const fixture = createManager();
+  context.after(() => fs.rmSync(fixture.directory, { recursive: true, force: true }));
+  const { manager, filePath } = fixture;
+  const barracks = { x: 200, y: 200, z: 30 };
+
+  assert.deepEqual(manager.setUniformRoom('army', barracks).position, barracks);
+  assert.deepEqual(manager.setUniformRoom('rosgvardiya', { x: 10, y: 20, z: 30 }).position, {
+    x: 10,
+    y: 20,
+    z: 30
+  });
+  assert.equal(manager.setUniformRoom('mechanic', barracks).error, 'invalid-uniform-room');
+  assert.equal(manager.setUniformRoom('army', { x: Infinity, y: 0, z: 0 }).error,
+    'invalid-uniform-room');
+
+  const restored = new AgencyOperationsManager({ filePath });
+  assert.deepEqual(restored.uniformRoom('army'), barracks);
+  assert.equal(restored.uniformRooms().rosgvardiya.x, 10);
+});
+
 test('version two agency storage upgrades without losing supply configuration', (context) => {
   const fixture = createManager();
   context.after(() => fs.rmSync(fixture.directory, { recursive: true, force: true }));
@@ -331,7 +352,29 @@ test('version two agency storage upgrades without losing supply configuration', 
   fs.writeFileSync(filePath, JSON.stringify(legacyState));
 
   const migrated = new AgencyOperationsManager({ filePath });
-  assert.equal(migrated.state.version, 3);
+  assert.equal(migrated.state.version, 4);
   assert.deepEqual(migrated.depot('army'), { x: 200, y: 200, z: 30 });
   assert.deepEqual(migrated.postsFor(), []);
+  assert.deepEqual(migrated.uniformRooms(), {});
+});
+
+test('version three agency storage preserves posts while adding uniform rooms', (context) => {
+  const fixture = createManager();
+  context.after(() => fs.rmSync(fixture.directory, { recursive: true, force: true }));
+  const { manager, filePath } = fixture;
+  const post = manager.setPost(
+    'army',
+    'base',
+    'Казарма',
+    { x: 200, y: 200, z: 30 },
+    90
+  );
+  const legacyState = { ...manager.state, version: 3 };
+  delete legacyState.uniformRooms;
+  fs.writeFileSync(filePath, JSON.stringify(legacyState));
+
+  const migrated = new AgencyOperationsManager({ filePath });
+  assert.equal(migrated.state.version, 4);
+  assert.equal(migrated.post(post.post.id).name, 'Казарма');
+  assert.deepEqual(migrated.uniformRooms(), {});
 });
