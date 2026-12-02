@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <title>Телефон</title>
-  <link rel="stylesheet" href="style.css?v=20261130-01">
+  <link rel="stylesheet" href="style.css?v=20261130-02">
 </head>
 <body>
   <main class="phone-shell" id="phone-shell" data-wallpaper="night">
@@ -136,9 +136,33 @@
       </div>
     </article>
   </section>
+  <section class="player-interaction-request-overlay" id="player-interaction-request-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="player-interaction-request-title">
+    <article class="player-interaction-request-dialog">
+      <span class="player-interaction-request-mark" aria-hidden="true">R</span>
+      <h2 id="player-interaction-request-title">Запрос от игрока</h2>
+      <p><strong id="player-interaction-request-name">Игрок</strong></p>
+      <p id="player-interaction-request-details"></p>
+      <div class="player-interaction-request-actions">
+        <button class="button primary" data-player-interaction-answer="accept" type="button">Принять</button>
+        <button class="button" data-player-interaction-answer="decline" type="button">Отклонить</button>
+      </div>
+    </article>
+  </section>
+  <section class="shared-identity-overlay" id="shared-identity-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="shared-identity-title">
+    <article class="shared-identity-card">
+      <button class="shared-identity-close" id="shared-identity-close" type="button" aria-label="Закрыть">×</button>
+      <span class="shared-identity-emblem" aria-hidden="true">РФ</span>
+      <p>РОССИЙСКАЯ ФЕДЕРАЦИЯ</p>
+      <h2 id="shared-identity-title">УДОСТОВЕРЕНИЕ ЛИЧНОСТИ</h2>
+      <dl>
+        <div><dt>Имя</dt><dd id="shared-identity-name"></dd></div>
+        <div><dt>Статик ID</dt><dd id="shared-identity-static-id"></dd></div>
+      </dl>
+    </article>
+  </section>
   <section class="prisoner-file-overlay" id="prisoner-file-overlay" hidden role="dialog" aria-modal="true" aria-label="Личное дело заключённого">
     <article class="prisoner-file-sheet" id="prisoner-file-sheet"></article>
   </section>
-  <script src="app.js?v=20261130-01"></script>
+  <script src="app.js?v=20261130-02"></script>
 </body>
 </html>

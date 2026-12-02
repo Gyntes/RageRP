@@ -22,6 +22,8 @@
   const officialDocumentOverlay = document.getElementById('official-document-overlay');
   const officialDocumentSheet = document.getElementById('official-document-sheet');
   const passportShareOverlay = document.getElementById('passport-share-overlay');
+  const playerInteractionRequestOverlay = document.getElementById('player-interaction-request-overlay');
+  const sharedIdentityOverlay = document.getElementById('shared-identity-overlay');
   const prisonerFileOverlay = document.getElementById('prisoner-file-overlay');
   const prisonerFileSheet = document.getElementById('prisoner-file-sheet');
   const toast = document.getElementById('toast');
@@ -59,6 +61,8 @@
     vehiclePassportTargets: null,
     vehiclePassportTargetsLoading: false,
     passportShareRequest: null,
+    playerInteractionRequest: null,
+    identityCard: null,
     numbers: [],
     jobs: null,
     selectedJobId: null,
@@ -149,6 +153,43 @@
     }
   }
 
+  function renderPlayerInteractionRequest(request) {
+    const validRequest = request && typeof request.requestId === 'string' &&
+      request.requestId.length <= 64 &&
+      ['identity', 'cash'].includes(request.type) &&
+      (request.type !== 'cash' ||
+        (Number.isSafeInteger(request.amount) && request.amount > 0));
+    state.playerInteractionRequest = validRequest ? request : null;
+    playerInteractionRequestOverlay.hidden = !state.playerInteractionRequest;
+    if (!state.playerInteractionRequest) return;
+
+    document.getElementById('player-interaction-request-name').textContent =
+      String(request.fromName || 'Игрок');
+    document.getElementById('player-interaction-request-title').textContent =
+      request.type === 'cash' ? 'Предложение наличных' : 'Запрос удостоверения';
+    document.getElementById('player-interaction-request-details').textContent =
+      request.type === 'cash'
+        ? `Предлагает передать ${formatMoney(request.amount)}.`
+        : 'Просит показать имя персонажа и статик ID.';
+  }
+
+  function renderSharedIdentityCard(identity) {
+    const staticId = identity && validStaticId(identity.staticId);
+    state.identityCard = identity && typeof identity.name === 'string' &&
+      staticId
+      ? {
+        name: identity.name.slice(0, 64),
+        staticId
+      }
+      : null;
+    sharedIdentityOverlay.hidden = !state.identityCard;
+    if (!state.identityCard) return;
+    document.getElementById('shared-identity-name').textContent =
+      state.identityCard.name;
+    document.getElementById('shared-identity-static-id').textContent =
+      state.identityCard.staticId || '--- ---';
+  }
+
   function setPhoneOpen(open) {
     if (!open) {
       closeMilitaryId();
@@ -158,6 +199,8 @@
       closeOfficialDocument();
       closePrisonerFile();
       closeQuickActions();
+      renderPlayerInteractionRequest(null);
+      renderSharedIdentityCard(null);
       appScreen.classList.remove('is-bank-app');
       shell.classList.remove('is-bank-app');
       state.activeApp = null;
@@ -1723,6 +1766,21 @@
     });
     renderPassportShareRequest(null);
   });
+  playerInteractionRequestOverlay.addEventListener('click', function (event) {
+    const button = event.target.closest('[data-player-interaction-answer]');
+    if (!button || !state.playerInteractionRequest) return;
+    sendAction('player-interaction:answer', {
+      requestId: state.playerInteractionRequest.requestId,
+      accepted: button.dataset.playerInteractionAnswer === 'accept'
+    });
+    renderPlayerInteractionRequest(null);
+  });
+  sharedIdentityOverlay.addEventListener('click', function (event) {
+    if (event.target === sharedIdentityOverlay ||
+        event.target.closest('#shared-identity-close')) {
+      renderSharedIdentityCard(null);
+    }
+  });
   prisonerFileOverlay.addEventListener('click', function (event) {
     if (event.target === prisonerFileOverlay || event.target.closest('[data-close-prisoner-file]')) {
       closePrisonerFile();
@@ -2078,6 +2136,12 @@
     setPassportShareRequest: function (request) {
       renderPassportShareRequest(request);
     },
+    setPlayerInteractionRequest: function (request) {
+      renderPlayerInteractionRequest(request);
+    },
+    showIdentityCard: function (identity) {
+      renderSharedIdentityCard(identity);
+    },
     showJobOffer: function (payload) {
       const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
       if (!data || typeof data !== 'object' || !data.jobs) return;
@@ -2125,6 +2189,7 @@
         officialDocumentSheet.innerHTML = officialDocumentHtml(selectedOfficialDocument);
       }
       renderPassportShareRequest(data.passportShareRequest);
+      renderPlayerInteractionRequest(data.playerInteractionRequest);
       refreshOpenPrisonerFile();
     },
     update: function (payload) {
@@ -2162,6 +2227,9 @@
       }
       if (data.passportShareRequest !== undefined) {
         renderPassportShareRequest(data.passportShareRequest);
+      }
+      if (data.playerInteractionRequest !== undefined) {
+        renderPlayerInteractionRequest(data.playerInteractionRequest);
       }
       if (data.vehiclePassportDisplay !== undefined) {
         state.vehiclePassportDisplay = data.vehiclePassportDisplay || null;

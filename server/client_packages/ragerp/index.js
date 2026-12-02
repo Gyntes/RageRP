@@ -20,6 +20,8 @@ let phoneOpen = false;
 let phoneBootstrap = null;
 let phoneBrowserReady = false;
 let queuedPassportShareRequest;
+let queuedPlayerInteractionRequest;
+let queuedIdentityCard;
 let queuedJobOffer;
 let phoneScenarioStarted = false;
 let callBrowser = null;
@@ -630,6 +632,7 @@ function openPhone(payload) {
   phoneBootstrap = typeof payload === 'string' ? payload : JSON.stringify(payload || {});
   phoneBrowserReady = false;
   queuedPassportShareRequest = undefined;
+  queuedPlayerInteractionRequest = undefined;
   queuedJobOffer = undefined;
   phoneBrowser = mp.browsers.new('package://ragerp/phone/index.html');
   phoneOpen = true;
@@ -678,6 +681,8 @@ function closePhone(notifyServer) {
   phoneBootstrap = null;
   phoneBrowserReady = false;
   queuedPassportShareRequest = undefined;
+  queuedPlayerInteractionRequest = undefined;
+  queuedIdentityCard = undefined;
   queuedJobOffer = undefined;
   mp.gui.cursor.show(false, false);
   mp.gui.chat.show(clientSettings.media.showChat);
@@ -701,7 +706,7 @@ function openPlayerInteraction(target) {
     .split('\n').slice(1).join(' ') || 'Игрок';
   playerInteractionBrowserReady = false;
   playerInteractionBrowser = mp.browsers.new(
-    'package://ragerp/player-interaction/index.html?v=20261129-1'
+    'package://ragerp/player-interaction/index.html?v=20261130-02'
   );
   playerInteractionOpen = true;
   setHudVisible(false);
@@ -721,7 +726,7 @@ function openVehicleInteraction(target) {
   playerInteractionTargetName = String(target.numberPlate || 'Автомобиль').slice(0, 48);
   playerInteractionBrowserReady = false;
   playerInteractionBrowser = mp.browsers.new(
-    'package://ragerp/player-interaction/index.html?v=20261129-1'
+    'package://ragerp/player-interaction/index.html?v=20261130-02'
   );
   playerInteractionOpen = true;
   setHudVisible(false);
@@ -740,7 +745,7 @@ function openGeneralInteractionWheel() {
   playerInteractionTargetName = '';
   playerInteractionBrowserReady = false;
   playerInteractionBrowser = mp.browsers.new(
-    'package://ragerp/player-interaction/index.html?v=20261129-1'
+    'package://ragerp/player-interaction/index.html?v=20261130-02'
   );
   playerInteractionOpen = true;
   setHudVisible(false);
@@ -3339,6 +3344,14 @@ mp.events.add('browserDomReady', (browser) => {
       executePhone('setPassportShareRequest', queuedPassportShareRequest);
       queuedPassportShareRequest = undefined;
     }
+    if (queuedPlayerInteractionRequest !== undefined) {
+      executePhone('setPlayerInteractionRequest', queuedPlayerInteractionRequest);
+      queuedPlayerInteractionRequest = undefined;
+    }
+    if (queuedIdentityCard !== undefined) {
+      executePhone('showIdentityCard', queuedIdentityCard);
+      queuedIdentityCard = undefined;
+    }
     if (queuedJobOffer !== undefined) {
       executePhone('showJobOffer', queuedJobOffer);
       queuedJobOffer = undefined;
@@ -3618,6 +3631,51 @@ mp.events.add('ragerp:phone:passport:request', (payload) => {
   }
 });
 
+mp.events.add('ragerp:phone:player-interaction:request', (payload) => {
+  let request = null;
+  try {
+    request = typeof payload === 'string' ? JSON.parse(payload) : payload;
+  } catch (error) {
+    console.error('[RageRP phone] Could not parse player interaction request:', error);
+    return;
+  }
+  if (!request || typeof request !== 'object') {
+    if (phoneOpen && phoneBrowserReady) {
+      executePhone('setPlayerInteractionRequest', null);
+    } else {
+      queuedPlayerInteractionRequest = null;
+    }
+    return;
+  }
+  if (!phoneOpen) {
+    if (playerInteractionOpen) closePlayerInteraction();
+    mp.events.callRemote('ragerp:phone:request-open');
+  } else if (phoneBrowserReady) {
+    executePhone('setPlayerInteractionRequest', request);
+  } else {
+    queuedPlayerInteractionRequest = request;
+  }
+});
+
+mp.events.add('ragerp:phone:identity-card', (payload) => {
+  let identity = null;
+  try {
+    identity = typeof payload === 'string' ? JSON.parse(payload) : payload;
+  } catch (error) {
+    console.error('[RageRP phone] Could not parse shared identity card:', error);
+    return;
+  }
+  if (!identity || typeof identity !== 'object') return;
+  if (!phoneOpen) {
+    queuedIdentityCard = identity;
+    mp.events.callRemote('ragerp:phone:request-open');
+  } else if (phoneBrowserReady) {
+    executePhone('showIdentityCard', identity);
+  } else {
+    queuedIdentityCard = identity;
+  }
+});
+
 mp.events.add('ragerp:phone:update', (payload) => {
   executePhone('update', payload);
 });
@@ -3710,7 +3768,7 @@ mp.events.add('ragerp:player-interaction:close-request', () => {
   closePlayerInteraction();
 });
 
-mp.events.add('ragerp:player-interaction:action', (action) => {
+mp.events.add('ragerp:player-interaction:action', (action, payload) => {
   if (!playerInteractionOpen || typeof action !== 'string') return;
   const targetId = playerInteractionTargetId;
   const targetType = playerInteractionTargetType;
@@ -3734,14 +3792,55 @@ mp.events.add('ragerp:player-interaction:action', (action) => {
     return;
   }
 
+  if (!Number.isSafeInteger(targetId)) {
+    closePlayerInteraction();
+    return;
+  }
+  if (targetType === 'player' && action === 'cash-transfer') {
+    const amount = Number(payload);
+    closePlayerInteraction();
+    if (!Number.isSafeInteger(amount) || amount < 1) {
+      mp.game.graphics.notify('Укажи корректную сумму наличных.');
+      return;
+    }
+    mp.events.callRemote('ragerp:player-interaction:cash-request', targetId, amount);
+    return;
+  }
+  if (targetType === 'player' && action === 'faction-invite') {
+    closePlayerInteraction();
+    if (payload !== 'faction' && payload !== 'organization') {
+      console.error('[RageRP radial menu] Received an invalid invitation scope.');
+      return;
+    }
+    mp.events.callRemote(
+      'ragerp:player-interaction:faction-invite',
+      targetId,
+      payload
+    );
+    return;
+  }
+
   closePlayerInteraction();
-  if (!Number.isSafeInteger(targetId)) return;
   if (targetType === 'player' && action === 'vehicle-passport') {
     mp.events.callRemote('ragerp:vehicle-passport:share-to', targetId);
     return;
   }
   if (targetType === 'player' && action === 'medical-treat') {
     mp.events.callRemote('ragerp:medical:treat', targetId);
+    return;
+  }
+  if (targetType === 'player' && action === 'identity-card') {
+    mp.events.callRemote('ragerp:player-interaction:identity-request', targetId);
+    return;
+  }
+  if (targetType === 'player' &&
+      ['police-detain', 'police-cuffs', 'police-search'].includes(action)) {
+    const policeAction = action === 'police-detain'
+      ? 'detain'
+      : action === 'police-cuffs'
+        ? 'cuffs'
+        : 'search';
+    mp.events.callRemote('ragerp:police:interact', policeAction, targetId);
     return;
   }
   if (targetType === 'vehicle' &&

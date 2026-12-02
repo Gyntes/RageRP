@@ -22,6 +22,8 @@ class MockElement {
     this.style = Object.create(null);
     this.classList = { toggle() {} };
     this.textContent = '';
+    this.hidden = false;
+    this.value = '';
   }
 
   get firstChild() {
@@ -70,10 +72,20 @@ function createMenu() {
     'interaction-type': new MockElement(),
     'target-name': new MockElement(),
     'selection-name': new MockElement(),
-    'close-menu': new MockElement()
+    'close-menu': new MockElement(),
+    'action-dialog-overlay': new MockElement(),
+    'action-dialog': new MockElement(),
+    'action-dialog-title': new MockElement(),
+    'cash-field': new MockElement(),
+    'cash-amount': new MockElement(),
+    'invite-field': new MockElement(),
+    'invite-scope': new MockElement(),
+    'dialog-error': new MockElement(),
+    'dialog-cancel': new MockElement()
   };
   const documentListeners = Object.create(null);
   const events = [];
+  elements['action-dialog-overlay'].hidden = true;
   const document = {
     getElementById(id) {
       return elements[id];
@@ -87,8 +99,8 @@ function createMenu() {
   };
   const window = {};
   const mp = {
-    trigger(name, value) {
-      events.push([name, value]);
+    trigger() {
+      events.push(Array.from(arguments));
     }
   };
 
@@ -142,5 +154,35 @@ test('context wheel actions are selected by mouse or number key', () => {
   });
   assert.deepEqual(events, [
     ['ragerp:player-interaction:action', 'hood']
+  ]);
+});
+
+test('player wheel opens a cash amount form and submits the value', () => {
+  const { elements, events, menu } = createMenu();
+
+  menu.setPlayerMode('Test Player');
+  assert.equal(elements['wheel-options'].children.length, 8);
+  elements['wheel-options'].children[3].click();
+  assert.equal(elements['action-dialog-overlay'].hidden, false);
+  assert.equal(elements['cash-field'].hidden, false);
+
+  elements['cash-amount'].value = '250';
+  elements['action-dialog'].listeners.submit({ preventDefault() {} });
+  assert.deepEqual(events, [
+    ['ragerp:player-interaction:action', 'cash-transfer', '250']
+  ]);
+});
+
+test('player wheel submits a selected faction invitation scope', () => {
+  const { elements, events, menu } = createMenu();
+
+  menu.setPlayerMode('Test Player');
+  elements['wheel-options'].children[4].click();
+  assert.equal(elements['invite-field'].hidden, false);
+  elements['invite-scope'].value = 'organization';
+  elements['action-dialog'].listeners.submit({ preventDefault() {} });
+
+  assert.deepEqual(events, [
+    ['ragerp:player-interaction:action', 'faction-invite', 'organization']
   ]);
 });

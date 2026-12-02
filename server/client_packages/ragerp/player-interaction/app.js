@@ -5,10 +5,25 @@
   const targetName = document.getElementById('target-name');
   const selectionName = document.getElementById('selection-name');
   const closeButton = document.getElementById('close-menu');
+  const actionDialogOverlay = document.getElementById('action-dialog-overlay');
+  const actionDialog = document.getElementById('action-dialog');
+  const actionDialogTitle = document.getElementById('action-dialog-title');
+  const cashField = document.getElementById('cash-field');
+  const cashAmount = document.getElementById('cash-amount');
+  const inviteField = document.getElementById('invite-field');
+  const inviteScope = document.getElementById('invite-scope');
+  const dialogError = document.getElementById('dialog-error');
+  const dialogCancel = document.getElementById('dialog-cancel');
 
   const playerActions = [
     { id: 'vehicle-passport', icon: 'ПТС', label: 'Показать ПТС' },
-    { id: 'medical-treat', icon: '+35', label: 'Оказать помощь' }
+    { id: 'medical-treat', icon: '+35', label: 'Оказать помощь' },
+    { id: 'identity-card', icon: 'ID', label: 'Показать удостоверение' },
+    { id: 'cash-transfer', icon: '₽', label: 'Передать наличные' },
+    { id: 'faction-invite', icon: '+', label: 'Пригласить' },
+    { id: 'police-detain', icon: 'У', label: 'Сопроводить / оформить (УВД)' },
+    { id: 'police-cuffs', icon: 'Н', label: 'Наручники' },
+    { id: 'police-search', icon: 'ОБ', label: 'Обыск' }
   ];
   const vehicleActions = [
     { id: 'trunk', icon: '▣', label: 'Багажник' },
@@ -31,14 +46,40 @@
   });
 
   let visibleActions = [];
+  let pendingDialogAction = null;
 
   function triggerClient(eventName, value) {
     if (typeof mp === 'undefined' || !mp || typeof mp.trigger !== 'function') {
       console.error('[RageRP radial menu] The client bridge is unavailable.');
       return false;
     }
-    mp.trigger(eventName, value);
+    const args = Array.prototype.slice.call(arguments, 1);
+    mp.trigger.apply(mp, [eventName].concat(args));
     return true;
+  }
+
+  function closeActionDialog() {
+    pendingDialogAction = null;
+    actionDialogOverlay.hidden = true;
+    dialogError.textContent = '';
+  }
+
+  function openActionDialog(action) {
+    pendingDialogAction = action;
+    const isCashTransfer = action === 'cash-transfer';
+    cashField.hidden = !isCashTransfer;
+    inviteField.hidden = isCashTransfer;
+    actionDialogTitle.textContent = isCashTransfer
+      ? 'Предложить передачу наличных'
+      : 'Приглашение игрока';
+    dialogError.textContent = '';
+    actionDialogOverlay.hidden = false;
+    if (isCashTransfer) {
+      cashAmount.value = '';
+      cashAmount.focus();
+    } else {
+      inviteScope.focus();
+    }
   }
 
   function closeMenu() {
@@ -47,6 +88,10 @@
 
   function selectAction(action) {
     if (!action || !action.id) return;
+    if (action.id === 'cash-transfer' || action.id === 'faction-invite') {
+      openActionDialog(action.id);
+      return;
+    }
     triggerClient('ragerp:player-interaction:action', action.id);
   }
 
@@ -125,6 +170,23 @@
     }
   }
 
+  actionDialog.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (!pendingDialogAction) return;
+    const value = pendingDialogAction === 'cash-transfer'
+      ? cashAmount.value.trim()
+      : inviteScope.value;
+    if (pendingDialogAction === 'cash-transfer' &&
+        !/^[1-9]\d{0,14}$/.test(value)) {
+      dialogError.textContent = 'Введи целую сумму больше нуля.';
+      return;
+    }
+
+    const action = pendingDialogAction;
+    closeActionDialog();
+    triggerClient('ragerp:player-interaction:action', action, value);
+  });
+  dialogCancel.addEventListener('click', closeActionDialog);
   closeButton.addEventListener('click', closeMenu);
   overlay.addEventListener('click', function (event) {
     if (event.target === overlay) closeMenu();
@@ -134,6 +196,14 @@
     closeMenu();
   });
   document.addEventListener('keydown', function (event) {
+    if (!actionDialogOverlay.hidden) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeActionDialog();
+      }
+      return;
+    }
+
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
