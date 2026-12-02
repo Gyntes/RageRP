@@ -30,6 +30,7 @@ const Reputation = require('./reputation');
 const JobSystem = require('./jobs');
 const Medical = require('./medical');
 const Marketplace = require('./marketplace');
+const PlayerInteraction = require('./player-interaction');
 
 const dataDirectory = path.join(__dirname, 'data');
 const accountsFile = path.join(dataDirectory, 'accounts.json');
@@ -88,6 +89,8 @@ const medicalOperations = new Map();
 const medicalAdrenalineAttempts = new Map();
 const vehiclePassportShareRequests = new Map();
 const vehiclePassportShareCooldowns = new Map();
+const playerInteractionRequests = new Map();
+const playerInteractionRequestCooldowns = new Map();
 const phoneCallCooldowns = new Map();
 const vehicleLockCooldowns = new Map();
 const spawnedStarterVehicles = new Map();
@@ -114,6 +117,8 @@ const voiceRouteStates = new Map();
 const phoneCalls = new Map();
 const phoneCallByPlayer = new Map();
 const policeEscorts = new Map();
+const policeHandcuffs = new Map();
+const policeInteractionCooldowns = new Map();
 const adminFrozenPlayers = new Map();
 const adminFlyingPlayers = new Set();
 const phoneAds = [];
@@ -124,6 +129,8 @@ let hudNotificationSequence = 0;
 const voiceProximityRange = 15;
 const phoneCallTimeoutMs = 30000;
 const vehiclePassportRequestTimeoutMs = 30000;
+const playerInteractionRequestTimeoutMs = 30000;
+const playerInteractionActionRadius = 3;
 let vehiclePassportRequestSequence = 0;
 const vehicleAccountsSaveIntervalMs = 30000;
 const starterVehicleModel = 'blista';
@@ -2161,12 +2168,24 @@ function phoneStateFor(player) {
     passportShareRequest: passportRequest
       ? { requestId: passportRequest.requestId, fromName: passportRequest.fromName }
       : null,
+    playerInteractionRequest: playerInteractionRequestFor(player),
     numbers: phoneNumbersFor(starterVehicle, ownedVehicles),
     firstName: account.character.firstName,
     lastName: account.character.lastName,
     criminalRecords: criminalRecordsFor(account.character),
     militaryTicket: account.character.militaryTicket || null,
     jobs: courierJobPhoneState(player)
+  };
+}
+
+function playerInteractionRequestFor(player) {
+  const request = playerInteractionRequests.get(player.id);
+  if (!request) return null;
+  return {
+    requestId: request.requestId,
+    type: request.type,
+    fromName: request.fromName,
+    ...(request.type === 'cash' ? { amount: request.amount } : {})
   };
 }
 
@@ -2221,9 +2240,248 @@ function findNearbyPassportTargetById(player, targetId) {
   return findNearbyPassportTarget(player, target.staticId);
 }
 
+function findNearbyInteractionTargetById(player, targetId, maxDistance) {
+  if (!Number.isSafeInteger(targetId) || targetId < 0 ||
+      !Number.isFinite(maxDistance) || maxDistance <= 0 ||
+      !characterFor(player) || player.dimension !== 0) {
+    return null;
+  }
+  const target = onlinePhonePlayers().find((entry) =>
+    entry.player.id === targetId
+  );
+  if (!target || target.player === player ||
+      target.player.dimension !== player.dimension ||
+      distanceSquared(player.position, target.player.position) >
+        maxDistance * maxDistance) {
+    return null;
+  }
+  return target.player;
+}
+
 function vehiclePassportShareNotice(player, text) {
   if (openPhones.has(player.id)) phoneNotice(player, text);
   else message(player, text);
+}
+
+function clearPlayerInteractionRequest(targetId, targetNotice, senderNotice) {
+  const request = playerInteractionRequests.get(targetId);
+  if (!request) return null;
+  clearTimeout(request.timeout);
+  playerInteractionRequests.delete(targetId);
+  if (mp.players.exists(request.target)) {
+    request.target.call('ragerp:phone:player-interaction:request', [
+      JSON.stringify(null)
+    ]);
+    if (targetNotice) message(request.target, targetNotice);
+  }
+  if (senderNotice && mp.players.exists(request.sender)) {
+    message(request.sender, senderNotice);
+  }
+  return request;
+}
+
+function requestPlayerInteraction(sender, target, type, amount) {
+  if (!target || target === sender ||
+      (type !== 'identity' && type !== 'cash')) {
+    message(sender, 'Не удалось создать запрос игроку.');
+    return false;
+  }
+  if (vehiclePassportShareRequests.has(target.id) ||
+      playerInteractionRequests.has(target.id)) {
+    message(sender, 'У этого игрока уже есть ожидающий запрос.');
+    return false;
+  }
+
+  const now = Date.now();
+  const lastRequest = playerInteractionRequestCooldowns.get(sender.id) || 0;
+  if (now - lastRequest < 2000) {
+    message(sender, 'Подожди немного перед следующим запросом.');
+    return false;
+  }
+
+  const senderAccount = getAccount(sender);
+  const senderCharacter = senderAccount && senderAccount.character;
+  const targetCharacter = characterFor(target);
+  if (!senderCharacter || !targetCharacter) {
+    message(sender, 'Для взаимодействия нужны созданные персонажи.');
+    return false;
+  }
+  if (type === 'cash') {
+    const quote = PlayerInteraction.cashTransferQuote(
+      senderCharacter,
+      targetCharacter,
+      amount
+    );
+    if (quote.error) {
+      const notices = {
+        'invalid-amount': 'Укажи корректную сумму наличных.',
+        'invalid-balance': 'Не удалось проверить наличные персонажей.',
+        'insufficient-cash': 'Недостаточно наличных для передачи.',
+        'balance-limit': 'У получателя слишком много наличных для этой передачи.'
+      };
+      message(sender, notices[quote.error] || 'Не удалось проверить перевод.');
+      return false;
+    }
+  }
+
+  const targetAccount = getAccount(target);
+  const request = {
+    requestId: crypto.randomBytes(12).toString('hex'),
+    type,
+    amount: type === 'cash' ? amount : null,
+    sender,
+    target,
+    senderStaticId: ensureStaticId(senderAccount),
+    targetStaticId: ensureStaticId(targetAccount),
+    fromName: `${senderCharacter.firstName} ${senderCharacter.lastName}`,
+    targetName: `${targetCharacter.firstName} ${targetCharacter.lastName}`,
+    timeout: null
+  };
+  request.timeout = setTimeout(() => {
+    if (playerInteractionRequests.get(target.id) !== request) return;
+    clearPlayerInteractionRequest(
+      target.id,
+      'Время запроса на взаимодействие истекло.',
+      'Игрок не ответил на запрос взаимодействия.'
+    );
+  }, playerInteractionRequestTimeoutMs);
+  playerInteractionRequestCooldowns.set(sender.id, now);
+  playerInteractionRequests.set(target.id, request);
+  target.call('ragerp:phone:player-interaction:request', [
+    JSON.stringify(playerInteractionRequestFor(target))
+  ]);
+  message(sender, type === 'cash'
+    ? `Предложение передать ${formatMoney(amount)} отправлено игроку ${request.targetName}.`
+    : `Запрос удостоверения отправлен игроку ${request.targetName}.`);
+  return true;
+}
+
+function answerPlayerInteractionRequest(target, requestId, accepted) {
+  const request = playerInteractionRequests.get(target.id);
+  if (!request || request.requestId !== requestId) {
+    phoneNotice(target, 'Запрос на взаимодействие уже недействителен.');
+    return;
+  }
+  if (typeof accepted !== 'boolean') {
+    phoneNotice(target, 'Не удалось обработать ответ на запрос.');
+    return;
+  }
+  if (!accepted) {
+    clearPlayerInteractionRequest(
+      target.id,
+      null,
+      `${request.targetName} отклонил запрос взаимодействия.`
+    );
+    phoneNotice(target, 'Запрос отклонён.');
+    return;
+  }
+
+  const senderRecord = findOnlinePlayerByStaticId(request.senderStaticId);
+  const targetRecord = findOnlinePlayerByStaticId(request.targetStaticId);
+  if (!senderRecord || !targetRecord || targetRecord.player !== target ||
+      findNearbyInteractionTargetById(
+        target,
+        senderRecord.player.id,
+        playerInteractionActionRadius
+      ) !== senderRecord.player) {
+    clearPlayerInteractionRequest(
+      target.id,
+      'Игрок уже не рядом; запрос отменён.',
+      'Запрос отменён: игрок отошёл или вышел.'
+    );
+    return;
+  }
+
+  const senderAccount = getAccount(senderRecord.player);
+  const targetAccount = getAccount(target);
+  const senderCharacter = senderAccount && senderAccount.character;
+  const targetCharacter = targetAccount && targetAccount.character;
+  if (!senderCharacter || !targetCharacter) {
+    clearPlayerInteractionRequest(
+      target.id,
+      'У одного из персонажей больше нет активной сессии.',
+      'Запрос отменён: персонаж недоступен.'
+    );
+    return;
+  }
+
+  if (request.type === 'identity') {
+    clearPlayerInteractionRequest(
+      target.id,
+      null,
+      `${request.targetName} принял запрос удостоверения.`
+    );
+    target.call('ragerp:phone:identity-card', [JSON.stringify({
+      name: `${senderCharacter.firstName} ${senderCharacter.lastName}`,
+      staticId: ensureStaticId(senderAccount)
+    })]);
+    message(target, 'Игрок предъявил удостоверение.');
+    return;
+  }
+
+  const quote = PlayerInteraction.cashTransferQuote(
+    senderCharacter,
+    targetCharacter,
+    request.amount
+  );
+  if (quote.error) {
+    const notices = {
+      'invalid-amount': 'Запрос отменён: сумма указана некорректно.',
+      'invalid-balance': 'Запрос отменён: не удалось проверить наличные.',
+      'insufficient-cash': 'Запрос отменён: у отправителя недостаточно наличных.',
+      'balance-limit': 'Запрос отменён: превышен допустимый баланс получателя.'
+    };
+    clearPlayerInteractionRequest(
+      target.id,
+      notices[quote.error] || 'Перевод наличных отменён.',
+      'Перевод не выполнен: проверь баланс и попробуй снова.'
+    );
+    return;
+  }
+
+  const previousSenderCash = senderCharacter.cash;
+  const previousTargetCash = targetCharacter.cash;
+  senderCharacter.cash = quote.senderCashAfter;
+  targetCharacter.cash = quote.targetCashAfter;
+  try {
+    saveAccounts();
+  } catch (error) {
+    senderCharacter.cash = previousSenderCash;
+    targetCharacter.cash = previousTargetCash;
+    console.error('[RageRP interaction] Could not save a cash transfer:', error);
+    clearPlayerInteractionRequest(
+      target.id,
+      'Не удалось сохранить перевод; наличные возвращены.',
+      'Перевод не выполнен: не удалось сохранить данные.'
+    );
+    return;
+  }
+
+  clearPlayerInteractionRequest(target.id, null, null);
+  const amountNotice = formatMoney(request.amount);
+  updateHud(senderRecord.player);
+  updateHud(target);
+  if (openPhones.has(senderRecord.player.id)) {
+    updatePhone(senderRecord.player, {
+      cash: senderCharacter.cash,
+      notice: `Передано наличными: ${amountNotice}.`
+    });
+  }
+  if (openPhones.has(target.id)) {
+    updatePhone(target, {
+      cash: targetCharacter.cash,
+      notice: `Получено наличными: ${amountNotice}.`
+    });
+  }
+  message(senderRecord.player, `Ты передал игроку ${request.targetName} ${amountNotice}.`);
+  message(target, `Ты получил от ${request.fromName} ${amountNotice}.`);
+  Admin.recordLog(
+    'item_transfer',
+    'cash_transfer',
+    request.senderStaticId,
+    request.targetStaticId,
+    `Передано наличными: ${amountNotice}.`
+  );
 }
 
 function requestVehiclePassportShare(player, target) {
@@ -2238,8 +2496,9 @@ function requestVehiclePassportShare(player, target) {
     vehiclePassportShareNotice(player, 'Подожди немного перед следующим показом ПТС.');
     return;
   }
-  if (vehiclePassportShareRequests.has(target.id)) {
-    vehiclePassportShareNotice(player, 'У этого игрока уже есть ожидающий запрос на просмотр документа.');
+  if (vehiclePassportShareRequests.has(target.id) ||
+      playerInteractionRequests.has(target.id)) {
+    vehiclePassportShareNotice(player, 'У этого игрока уже есть ожидающий запрос.');
     return;
   }
 
@@ -3073,6 +3332,20 @@ function isPoliceMember(player) {
   return Boolean(membership && membership.id === 'police');
 }
 
+function lawEnforcementFactionFor(player) {
+  const character = characterFor(player);
+  const membership = character
+    ? factionManager.membership(character, 'faction')
+    : null;
+  return membership && PlayerInteraction.isLawEnforcementFaction(membership.id)
+    ? membership
+    : null;
+}
+
+function isLawEnforcementMember(player) {
+  return Boolean(lawEnforcementFactionFor(player));
+}
+
 function factionMemberDetails(player) {
   const character = characterFor(player);
   const membership = character
@@ -3256,12 +3529,34 @@ function releasePoliceEscort(suspectStaticId, notice) {
   return escort;
 }
 
+function releasePoliceHandcuffs(targetStaticId, notice) {
+  const restraint = policeHandcuffs.get(targetStaticId);
+  if (!restraint) return null;
+  policeHandcuffs.delete(targetStaticId);
+
+  const target = findOnlinePlayerByStaticId(targetStaticId);
+  if (target) {
+    target.player.call('ragerp:police:restrained', [false]);
+    if (notice) message(target.player, notice);
+  }
+  return restraint;
+}
+
 function cleanupPoliceEscortsForPlayer(staticId) {
   releasePoliceEscort(staticId, 'Сопровождение прекращено.');
+  releasePoliceHandcuffs(staticId, 'Наручники сняты: взаимодействие прекращено.');
   Array.from(policeEscorts.entries()).forEach(([suspectStaticId, escort]) => {
     if (escort.officerStaticId === staticId ||
         escort.rosgvardiyaStaticId === staticId) {
       releasePoliceEscort(suspectStaticId, 'Сопровождение прекращено.');
+    }
+  });
+  Array.from(policeHandcuffs.entries()).forEach(([targetStaticId, restraint]) => {
+    if (restraint.officerStaticId === staticId) {
+      releasePoliceHandcuffs(
+        targetStaticId,
+        'Наручники сняты: сотрудник отключился или покинул сцену.'
+      );
     }
   });
 }
@@ -5477,6 +5772,11 @@ function handleAgencyAdminCommand(player, args) {
       message(
         player,
         `${post.id}: ${agencyFactionName(post.factionId)} · ${labels[post.type]} «${post.name}» · ${formatPolicePosition(post.position)}.`
+      );
+    });
+    return;
+  }
+
   if (action === 'uniformroom' && args.length === 2) {
     if (player.dimension !== 0 || !isValidPosition(player.position)) {
       message(player, 'Раздевалку можно настроить только в обычном игровом мире.');
@@ -5515,11 +5815,6 @@ function handleAgencyAdminCommand(player, args) {
       message(
         player,
         `${agencyFactionName(factionId)} (${factionId}): ${formatPolicePosition(position)}.`
-      );
-    });
-    return;
-  }
-
       );
     });
     return;
@@ -6375,6 +6670,45 @@ function handleFactionCommand(player, args) {
     if (!result.ok) {
       notifyFactionPlayer(player, result.error);
       return;
+    }
+
+    notifyFactionPlayer(
+      player,
+      action === 'accept'
+        ? `Ты вступил в «${result.entityName}».`
+        : 'Приглашение отклонено.'
+    );
+    updateOnlineFactionMember(factionStaticId(player));
+    refreshOpenFactionPanels();
+    return;
+  }
+
+  if (action === 'uniform' && args.length === 1) {
+    handleFactionUniformCommand(player);
+    return;
+  }
+
+  if (action === 'leave') {
+    const scope = factionScope(args[1]);
+    if (!scope || args.length !== 2) {
+      message(player, 'Использование: /faction leave <faction|org>.');
+      return;
+    }
+    const result = factionManager.leave(scope, factionStaticId(player));
+    if (!result.ok) {
+      notifyFactionPlayer(player, result.error);
+      return;
+    }
+
+    notifyFactionPlayer(player, `Ты покинул «${result.entityName}».`);
+    updateOnlineFactionMember(factionStaticId(player));
+    refreshOpenFactionPanels();
+    return;
+  }
+
+  message(player, 'Команды: /faction, /faction invite, /faction accept|decline, /faction leave, /faction uniform.');
+}
+
 function currentFactionUniformTime(character) {
   const value = character.factionSalaryUniformTimeMs;
   if (value === undefined) return 0;
@@ -6560,44 +6894,6 @@ function handleFactionUniformCommand(player) {
     now
   );
   message(player, 'Форма выдана. Зарплатное время начисляется, пока ты онлайн и в форме.');
-}
-
-    }
-
-    notifyFactionPlayer(
-      player,
-      action === 'accept'
-  if (action === 'uniform' && args.length === 1) {
-    handleFactionUniformCommand(player);
-    return;
-  }
-        ? `Ты вступил в «${result.entityName}».`
-        : 'Приглашение отклонено.'
-    );
-    updateOnlineFactionMember(factionStaticId(player));
-    refreshOpenFactionPanels();
-    return;
-  }
-
-  if (action === 'leave') {
-    const scope = factionScope(args[1]);
-    if (!scope || args.length !== 2) {
-      message(player, 'Использование: /faction leave <faction|org>.');
-      return;
-    }
-    const result = factionManager.leave(scope, factionStaticId(player));
-    if (!result.ok) {
-      notifyFactionPlayer(player, result.error);
-      return;
-    }
-
-    notifyFactionPlayer(player, `Ты покинул «${result.entityName}».`);
-    updateOnlineFactionMember(factionStaticId(player));
-    refreshOpenFactionPanels();
-    return;
-  }
-
-  message(player, 'Команды: /faction, /faction invite, /faction accept|decline, /faction leave, /faction uniform.');
 }
 
 function handleFactionAdminCommand(player, args) {
@@ -8519,7 +8815,8 @@ mp.events.add('ragerp:client:ui-ready', (player) => {
   sendMchsIncidentState(player);
   const staticId = ensureStaticId(account);
   player.call('ragerp:police:restrained', [
-    Boolean(account.character.policeCustody || policeEscorts.has(staticId))
+    Boolean(account.character.policeCustody || policeEscorts.has(staticId) ||
+      policeHandcuffs.has(staticId))
   ]);
   player.call('ragerp:hud:show', [JSON.stringify(hudStateFor(player))]);
   if (account.character.job === 'courier') {
@@ -9631,6 +9928,220 @@ mp.events.add('ragerp:vehicle-passport:share-to', (player, targetId) => {
   requestVehiclePassportShare(player, target);
 });
 
+mp.events.add('ragerp:player-interaction:identity-request', (player, targetId) => {
+  if (openPhones.has(player.id) || openInventories.has(player.id) ||
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id) || hudNotifications.has(player.id)) return;
+  const target = findNearbyInteractionTargetById(
+    player,
+    targetId,
+    playerInteractionActionRadius
+  );
+  if (!target) {
+    message(player, 'Игрок должен находиться рядом, не дальше 3 метров.');
+    return;
+  }
+  requestPlayerInteraction(player, target, 'identity', null);
+});
+
+mp.events.add('ragerp:player-interaction:cash-request', (player, targetId, amountValue) => {
+  if (openPhones.has(player.id) || openInventories.has(player.id) ||
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id) || hudNotifications.has(player.id)) return;
+  const target = findNearbyInteractionTargetById(
+    player,
+    targetId,
+    playerInteractionActionRadius
+  );
+  if (!target) {
+    message(player, 'Игрок должен находиться рядом, не дальше 3 метров.');
+    return;
+  }
+  const amount = amountValue;
+  if (!Number.isSafeInteger(amount) || amount < 1) {
+    message(player, 'Укажи корректную сумму наличных.');
+    return;
+  }
+  requestPlayerInteraction(player, target, 'cash', amount);
+});
+
+mp.events.add('ragerp:player-interaction:faction-invite', (player, targetId, scopeValue) => {
+  if (openPhones.has(player.id) || openInventories.has(player.id) ||
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id) || hudNotifications.has(player.id)) return;
+  const scope = factionScope(scopeValue);
+  const target = findNearbyInteractionTargetById(
+    player,
+    targetId,
+    playerInteractionActionRadius
+  );
+  if (!scope || !target) {
+    message(player, 'Выбери корректный тип приглашения и игрока рядом.');
+    return;
+  }
+
+  const membership = factionEntityForCharacter(characterFor(player), scope);
+  if (!membership) {
+    message(player, scope === 'faction'
+      ? 'Ты не состоишь во фракции.'
+      : 'Ты не состоишь в организации.');
+    return;
+  }
+  const now = Date.now();
+  const lastAction = factionActionCooldowns.get(player.id) || 0;
+  if (now - lastAction < 200) {
+    message(player, 'Подожди немного перед следующим приглашением.');
+    return;
+  }
+  factionActionCooldowns.set(player.id, now);
+
+  const inviterStaticId = factionStaticId(player);
+  const targetStaticId = factionStaticId(target);
+  const result = factionManager.invite(
+    scope,
+    membership.id,
+    inviterStaticId,
+    targetStaticId
+  );
+  if (!result.ok) {
+    notifyFactionPlayer(player, result.error);
+    return;
+  }
+  const targetCharacter = characterFor(target);
+  const targetName = `${targetCharacter.firstName} ${targetCharacter.lastName}`;
+  notifyFactionPlayer(
+    player,
+    `Приглашение в «${result.entityName}» отправлено игроку ${targetName}.`
+  );
+  notifyOnlineFactionMember(
+    targetStaticId,
+    `Тебя пригласили в «${result.entityName}». Прими приглашение в /faction или введи /faction accept ${result.invitation.id}.`
+  );
+  refreshOpenFactionPanels();
+});
+
+function handlePlayerPoliceInteraction(player, action, targetId) {
+  const faction = lawEnforcementFactionFor(player);
+  if (!faction) {
+    message(player, 'Действие доступно только правоохранительным ведомствам.');
+    return;
+  }
+  if (action === 'detain') {
+    if (!isPoliceMember(player)) {
+      message(player, 'Сопровождение и оформление ареста доступны сотрудникам УВД.');
+      return;
+    }
+    const target = findNearbyInteractionTargetById(player, targetId, 4);
+    if (!target) {
+      message(player, 'Подойди к игроку на расстояние до 4 метров.');
+      return;
+    }
+    const suspectStaticId = factionStaticId(target);
+    handlePoliceCommand(player, [
+      policeEscorts.has(suspectStaticId) ? 'arrest' : 'escort',
+      suspectStaticId
+    ]);
+    return;
+  }
+
+  if (action !== 'cuffs' && action !== 'search') return;
+  const target = findNearbyInteractionTargetById(
+    player,
+    targetId,
+    playerInteractionActionRadius
+  );
+  if (!target) {
+    message(player, 'Игрок должен находиться рядом, не дальше 3 метров.');
+    return;
+  }
+  const now = Date.now();
+  const lastAction = policeInteractionCooldowns.get(player.id) || 0;
+  if (now - lastAction < 1000) {
+    message(player, 'Подожди немного перед следующим действием.');
+    return;
+  }
+  policeInteractionCooldowns.set(player.id, now);
+
+  const targetStaticId = factionStaticId(target);
+  const targetCharacter = characterFor(target);
+  if (!targetCharacter) return;
+
+  if (action === 'cuffs') {
+    const restraint = policeHandcuffs.get(targetStaticId);
+    if (restraint) {
+      if (restraint.officerStaticId !== factionStaticId(player)) {
+        message(player, 'Снять наручники может только сотрудник, который их надел.');
+        return;
+      }
+      releasePoliceHandcuffs(targetStaticId, 'Сотрудник снял с тебя наручники.');
+      message(player, `Наручники сняты с ${target.name || 'игрока'}.`);
+      return;
+    }
+    if (policeEscorts.has(targetStaticId) || targetCharacter.policeCustody) {
+      message(player, 'Игрок уже задержан сотрудниками УВД.');
+      return;
+    }
+    const targetHealth = Number(target.health);
+    if (target === player || target.vehicle ||
+        medicalDownedPlayers.has(target.id) ||
+        !Number.isFinite(targetHealth) || targetHealth <= 0) {
+      message(player, 'Нельзя надеть наручники на этого игрока сейчас.');
+      return;
+    }
+    policeHandcuffs.set(targetStaticId, {
+      officerStaticId: factionStaticId(player),
+      factionId: faction.id,
+      cuffedAt: now
+    });
+    target.call('ragerp:police:restrained', [true]);
+    message(player, `Наручники надеты на ${target.name || 'игрока'}.`);
+    message(target, `Сотрудник ${faction.name} надел на тебя наручники.`);
+    console.info(`[RageRP police interaction] ${factionStaticId(player)} cuffed ${targetStaticId} (${faction.id}).`);
+    return;
+  }
+
+  const restrained = policeHandcuffs.has(targetStaticId) ||
+    policeEscorts.has(targetStaticId) || Boolean(targetCharacter.policeCustody);
+  if (!restrained) {
+    message(player, 'Перед обыском игрок должен быть задержан или находиться в наручниках.');
+    return;
+  }
+
+  const inventory = ensureCharacterInventory(targetCharacter);
+  const contents = PlayerInteraction.inventorySummary(
+    inventory,
+    Inventory.ITEM_DEFINITIONS
+  );
+  message(player, `Обыск ${target.name || targetStaticId}:`);
+  if (!contents.length) {
+    message(player, 'Инвентарь пуст.');
+  } else {
+    contents.forEach((item) => {
+      message(player, `${item.name} ×${item.quantity}`);
+    });
+  }
+  message(target, `Сотрудник ${faction.name} провёл обыск. Предметы не изымались.`);
+  Admin.recordLog(
+    'inventory_search',
+    'law_enforcement_search',
+    factionStaticId(player),
+    targetStaticId,
+    `Обыск без изъятия предметов; найдено типов предметов: ${contents.length}.`
+  );
+}
+
+mp.events.add('ragerp:police:interact', (player, action, targetId) => {
+  if (!characterFor(player) || player.dimension !== 0 ||
+      openPhones.has(player.id) || openInventories.has(player.id) ||
+      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
+      openBusinesses.has(player.id) || hudNotifications.has(player.id)) return;
+  if (!['detain', 'cuffs', 'search'].includes(action)) {
+    message(player, 'Неизвестное полицейское взаимодействие.');
+    return;
+  }
+  handlePlayerPoliceInteraction(player, action, targetId);
+});
+
 mp.events.add('ragerp:medical:treat', (player, targetId) => {
   if (!Number.isSafeInteger(targetId) || targetId < 0 ||
       !characterFor(player) || player.dimension !== 0 ||
@@ -10144,6 +10655,15 @@ mp.events.add('ragerp:phone:action', (player, action, payload) => {
       vehiclePassportDisplay: request.passport
     });
     vehiclePassportShareNotice(request.sender, `${request.targetName} открыл ваш ПТС.`);
+    return;
+  }
+
+  if (action === 'player-interaction:answer') {
+    if (typeof data.requestId !== 'string' || data.requestId.length > 64) {
+      phoneNotice(player, 'Некорректный запрос взаимодействия.');
+      return;
+    }
+    answerPlayerInteractionRequest(player, data.requestId, data.accepted);
     return;
   }
 
@@ -10875,7 +11395,23 @@ mp.events.add('ragerp:admin:action', (player, payload) => {
 
 mp.events.add('playerDeath', (player) => {
   const account = getAccount(player);
-  if (account) cleanupPoliceEscortsForPlayer(ensureStaticId(account));
+  if (account) {
+    const staticId = ensureStaticId(account);
+    cleanupPoliceEscortsForPlayer(staticId);
+    Array.from(playerInteractionRequests.entries()).forEach(([targetId, request]) => {
+      if (request.senderStaticId !== staticId &&
+          request.targetStaticId !== staticId) return;
+      clearPlayerInteractionRequest(
+        targetId,
+        request.senderStaticId === staticId
+          ? 'Запрос отменён: отправитель погиб.'
+          : null,
+        request.targetStaticId === staticId
+          ? 'Запрос отменён: получатель погиб.'
+          : null
+      );
+    });
+  }
   if (housingSessions.has(player.id)) {
     exitHousing(player, 'Ты покинул квартиру после смерти.');
   }
@@ -11044,6 +11580,18 @@ mp.events.add('playerQuit', (player) => {
       request.target === player ? 'Показ ПТС отменён: получатель отключился.' : null
     );
   }
+  for (const [targetId, request] of playerInteractionRequests) {
+    if (request.sender !== player && request.target !== player) continue;
+    clearPlayerInteractionRequest(
+      targetId,
+      request.sender === player
+        ? 'Запрос отменён: отправитель отключился.'
+        : null,
+      request.target === player
+        ? 'Запрос отменён: получатель отключился.'
+        : null
+    );
+  }
 
   const key = sessions.get(player.id);
   openPhones.delete(player.id);
@@ -11059,6 +11607,8 @@ mp.events.add('playerQuit', (player) => {
   phoneCallCooldowns.delete(player.id);
   vehicleCallCooldowns.delete(player.id);
   vehiclePassportShareCooldowns.delete(player.id);
+  playerInteractionRequestCooldowns.delete(player.id);
+  policeInteractionCooldowns.delete(player.id);
   vehicleLockCooldowns.delete(player.id);
   vehicleRefuelCooldowns.delete(player.id);
   vehicleStatsRequestCooldowns.delete(player.id);
@@ -11195,11 +11745,7 @@ setInterval(() => {
     try {
       saveAccounts();
     } catch (error) {
-      salaryRollbacks.forEach(({ account, rollback }) => {
-        FactionPayroll.rollbackFactionPayroll(account, rollback);
-      });
-      console.error('[RageRP payroll] Could not save playtime or uniform salary:', error);
-      return;
+      console.error('[RageRP session] Could not save playtime checkpoints:', error);
     }
   }
 }, 60000);
@@ -11248,18 +11794,31 @@ setInterval(() => {
 
   const site = Mchs.AUTO_FIRE_SITES[
     Math.floor(Math.random() * Mchs.AUTO_FIRE_SITES.length)
-  const salaryPayments = [];
-  const salaryRollbacks = [];
   ];
   const incident = mchsManager.createIncident({
     source: 'automatic',
+    siteId: site.id,
+    position: site.position
+  }, now);
+  if (!incident) return;
+
+  notifyMchsMembers(`Автоматическая пожарная тревога: ${site.name}.`);
+  broadcastMchsIncidentState();
+}, 5 * 60 * 1000);
+
+setInterval(() => {
+  const now = Date.now();
+  const salaryPayments = [];
+  const salaryRollbacks = [];
+  let changed = false;
+
+  mp.players.forEach((player) => {
+    const account = getAccount(player);
+    if (!account || !account.character) return;
     const session = factionUniformTimeTracker.session(player.id);
     if (!session) return;
     if (!factionUniformSessionMatches(account, session)) {
-      stopInvalidFactionUniformSession(
-        player,
-        account && account.character
-      );
+      stopInvalidFactionUniformSession(player, account.character);
       return;
     }
 
@@ -11278,32 +11837,26 @@ setInterval(() => {
       if (result.changed && result.rollback) {
         salaryRollbacks.push({ account, rollback: result.rollback });
       }
-      if (result.payout) {
-        salaryPayments.push({
-          player,
-          account,
-          payout: result.payout
-        });
-      }
+      if (result.payout) salaryPayments.push({ player, payout: result.payout });
     } catch (error) {
       console.error(
         `[RageRP payroll] Could not process uniform salary for ${player.name}:`,
         error
       );
     }
-    siteId: site.id,
-    position: site.position
-  }, now);
-  if (!incident) return;
-
-  notifyMchsMembers(`Автоматическая пожарная тревога: ${site.name}.`);
-  broadcastMchsIncidentState();
-}, 5 * 60 * 1000);
-  salaryPayments.forEach(({ player, payout }) => {
-    message(
-      player,
-      `Зарплата ${formatMoney(payout.amount)} зачислена на банковский счёт. ` +
-        `Ведомство: ${payout.factionName}; звание: ${payout.rankName}; ` +
-        `периодов: ${payout.periods}.`
-    );
   });
+
+  if (!changed) return;
+  try {
+    saveAccounts();
+  } catch (error) {
+    salaryRollbacks.forEach(({ account, rollback }) => {
+      FactionPayroll.rollbackFactionPayroll(account, rollback);
+    });
+    console.error('[RageRP payroll] Could not save uniform salary:', error);
+    return;
+  }
+  salaryPayments.forEach(({ player, payout }) => {
+    factionSalaryNotice(player, payout);
+  });
+}, 60000);
