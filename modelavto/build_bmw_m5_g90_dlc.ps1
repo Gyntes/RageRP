@@ -14,7 +14,6 @@ $assetFile = Join-Path $PSScriptRoot "bmw_m5_g90_yft_build\stream\gen8\$assetNam
 $serverPackages = Join-Path $projectRoot "server\client_packages\game_resources\dlcpacks\$assetName"
 $serverDlc = Join-Path $serverPackages 'dlc.rpf'
 $vehiclesMeta = Join-Path $serverPackages 'vehicles.meta'
-$handlingMeta = Join-Path $serverPackages 'handling.meta'
 $timestamp = [DateTime]::Now.ToString('dd/MM/yyyy HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
 
 if (-not $CodeWalkerCorePath) {
@@ -28,7 +27,7 @@ $CodeWalkerCorePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderP
 if (-not (Test-Path -LiteralPath $CodeWalkerCorePath -PathType Leaf)) {
   throw "CodeWalker.Core.dll was not found: $CodeWalkerCorePath. Build CodeWalker.Core first."
 }
-foreach ($requiredFile in @($assetFile, $vehiclesMeta, $handlingMeta)) {
+foreach ($requiredFile in @($assetFile, $vehiclesMeta)) {
   if (-not (Test-Path -LiteralPath $requiredFile -PathType Leaf)) {
     throw "Required BMW vehicle file is missing: $requiredFile"
   }
@@ -42,14 +41,8 @@ $vehiclesDocument.Load($vehiclesMeta)
 $modelNode = $vehiclesDocument.SelectSingleNode('/CVehicleModelInfo__InitDataList/InitDatas/Item/modelName')
 $handlingNode = $vehiclesDocument.SelectSingleNode('/CVehicleModelInfo__InitDataList/InitDatas/Item/handlingId')
 if (-not $modelNode -or $modelNode.InnerText -ne $assetName -or
-    -not $handlingNode -or $handlingNode.InnerText -ne $assetName) {
-  throw 'vehicles.meta must define bmwm5g90 and its bmwm5g90 handling entry.'
-}
-$handlingDocument = New-Object System.Xml.XmlDocument
-$handlingDocument.Load($handlingMeta)
-if (-not $handlingDocument.SelectSingleNode('/CHandlingDataMgr/HandlingData/Item/handlingName') -or
-    $handlingDocument.SelectSingleNode('/CHandlingDataMgr/HandlingData/Item/handlingName').InnerText -ne $assetName) {
-  throw 'handling.meta must define the bmwm5g90 CHandlingData entry.'
+    -not $handlingNode -or $handlingNode.InnerText -ne 'SCHAFTER5') {
+  throw 'vehicles.meta must define bmwm5g90 and the SCHAFTER5 handling entry.'
 }
 
 $nugetRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($NugetPackagesPath)
@@ -83,13 +76,6 @@ $contentXml = @"
       <persistent value="true" />
     </Item>
     <Item>
-      <filename>${contentDeviceName}:/common/data/handling.meta</filename>
-      <fileType>HANDLING_FILE</fileType>
-      <overlay value="true" />
-      <disabled value="true" />
-      <persistent value="true" />
-    </Item>
-    <Item>
       <filename>${contentDeviceName}:/%PLATFORM%/levels/gta5/vehicles.rpf</filename>
       <fileType>RPF_FILE</fileType>
       <overlay value="true" />
@@ -105,7 +91,6 @@ $contentXml = @"
       <filesToDisable />
       <filesToEnable>
         <Item>${contentDeviceName}:/common/data/vehicles.meta</Item>
-        <Item>${contentDeviceName}:/common/data/handling.meta</Item>
         <Item>${contentDeviceName}:/%PLATFORM%/levels/gta5/vehicles.rpf</Item>
       </filesToEnable>
       <txdToLoad />
@@ -157,9 +142,6 @@ try {
   [void][CodeWalker.GameFiles.RpfFile]::CreateFile(
     $data, 'vehicles.meta', [System.IO.File]::ReadAllBytes($vehiclesMeta)
   )
-  [void][CodeWalker.GameFiles.RpfFile]::CreateFile(
-    $data, 'handling.meta', [System.IO.File]::ReadAllBytes($handlingMeta)
-  )
 
   $x64 = [CodeWalker.GameFiles.RpfFile]::CreateDirectory($rootArchive.Root, 'x64')
   $levels = [CodeWalker.GameFiles.RpfFile]::CreateDirectory($x64, 'levels')
@@ -174,7 +156,7 @@ try {
 
   $probe = New-Object -TypeName CodeWalker.GameFiles.RpfFile -ArgumentList @($temporaryDlc, 'dlc.rpf')
   $probe.ScanStructure({ param($status) }, { param($error) throw $error })
-  foreach ($expectedEntry in @('content.xml', 'setup2.xml', 'vehicles.meta', 'handling.meta')) {
+  foreach ($expectedEntry in @('content.xml', 'setup2.xml', 'vehicles.meta')) {
     if (-not ($probe.AllEntries | Where-Object { $_.NameLower -eq $expectedEntry })) {
       throw "The generated DLC is missing $expectedEntry."
     }
@@ -182,7 +164,6 @@ try {
   $contentEntry = $probe.AllEntries | Where-Object { $_.NameLower -eq 'content.xml' } | Select-Object -First 1
   $contentText = [System.Text.Encoding]::UTF8.GetString($probe.ExtractFile($contentEntry))
   if ($contentText -notmatch 'VEHICLE_METADATA_FILE' -or
-      $contentText -notmatch 'HANDLING_FILE' -or
       $contentText -notmatch 'CONTENTS_DLC_VEHICLE_DATA' -or
       $contentText -notmatch 'BMWM5G90_STARTUP' -or
       $contentText -notmatch [regex]::Escape("${contentDeviceName}:")) {

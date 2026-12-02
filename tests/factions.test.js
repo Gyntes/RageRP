@@ -401,7 +401,7 @@ test('army invitations become available at Major and accepted members get the ba
 
   const accepted = fixture.manager.accept(majorInvite.invitation.id, '100-003');
   assert.equal(accepted.ok, true);
-  assert.equal(fixture.accounts.civilian.character.faction, 'Армия');
+  assert.equal(fixture.accounts.civilian.character.faction, 'ВС РФ');
   assert.equal(fixture.accounts.civilian.character.factionRank, 'army_01');
   assert.equal(fixture.manager.snapshot('100-003').faction.rankName, 'Рядовой');
 });

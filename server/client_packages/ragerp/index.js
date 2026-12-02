@@ -1,4 +1,7 @@
-const DashboardLogic = require('./dashboard/logic');
+const DashboardLogic = globalThis.ragerpDashboardLogic;
+if (!DashboardLogic || !Array.isArray(DashboardLogic.supportedVehicleModels)) {
+  throw new Error('Dashboard logic was not initialized by client_packages/index.js.');
+}
 
 let registrationBrowser = null;
 let registrationCamera = null;
@@ -302,9 +305,22 @@ function setDashboardVisible(visible) {
   executeDashboard('setVisible', dashboardVisible);
 }
 
-function getDashboardNativeValue(hash, handle, fallback, namespace, method) {
+function getDashboardNativeValue(
+  hash, handle, fallback, namespace, method, allowInvokeFallback = true
+) {
   try {
     const getter = namespace && namespace[method];
+    if (typeof getter !== 'function' && !allowInvokeFallback) {
+      if (!dashboardNativeErrors.has(hash)) {
+        dashboardNativeErrors.add(hash);
+        console.warn(
+          '[RageRP dashboard] Native getter is unavailable in this RAGE:MP client; using fallback:',
+          method,
+          hash
+        );
+      }
+      return fallback;
+    }
     const value = Number(typeof getter === 'function'
       ? getter.call(namespace, handle)
       : mp.game.invoke(hash, handle));
@@ -366,14 +382,16 @@ function syncVehicleDashboard() {
     vehicle.handle,
     0,
     mp.game.vehicle,
-    'getVehicleCurrentRpm'
+    'getVehicleCurrentRpm',
+    false
   );
   const currentGear = Math.round(getDashboardNativeValue(
     '0xB4F4E566',
     vehicle.handle,
     0,
     mp.game.vehicle,
-    'getVehicleCurrentGear'
+    'getVehicleCurrentGear',
+    false
   ));
   const engineHealth = getDashboardNativeValue(
     '0xC45D23BAF168AAB8',
@@ -2662,14 +2680,14 @@ function setAdminFlyEnabled(enabled) {
   if (enabled) {
     if (!player) return;
     adminFlyPedHandle = player.handle;
-    mp.game.entity.setEntityCollision(player.handle, false, false);
-    mp.game.entity.setEntityHasGravity(player.handle, false);
+    mp.game.entity.setCollision(player.handle, false, false);
+    mp.game.entity.setHasGravity(player.handle, false);
     return;
   }
 
   if (player) {
-    mp.game.entity.setEntityCollision(player.handle, true, true);
-    mp.game.entity.setEntityHasGravity(player.handle, true);
+    mp.game.entity.setCollision(player.handle, true, true);
+    mp.game.entity.setHasGravity(player.handle, true);
   }
   adminFlyPedHandle = null;
 }
@@ -2680,14 +2698,17 @@ function updateAdminFly() {
   const player = mp.players.local;
   if (player.handle !== adminFlyPedHandle) {
     adminFlyPedHandle = player.handle;
-    mp.game.entity.setEntityCollision(player.handle, false, false);
-    mp.game.entity.setEntityHasGravity(player.handle, false);
+    mp.game.entity.setCollision(player.handle, false, false);
+    mp.game.entity.setHasGravity(player.handle, false);
   }
 
   mp.game.controls.disableAllControlActions(0);
   if (player.vehicle || chatInputOpen || phoneOpen || inventoryOpen || factionsOpen ||
       registrationOpen || settingsOpen || adminOpen || dealershipOpen || businessOpen ||
       playerInteractionOpen || garageOpen || hudNotificationOpen || radioOpen) return;
+
+  mp.game.controls.enableControlAction(0, 1, true);
+  mp.game.controls.enableControlAction(0, 2, true);
 
   const now = Date.now();
   const elapsedSeconds = Math.min(Math.max((now - adminFlyLastUpdateAt) / 1000, 0), 0.05);
@@ -2732,7 +2753,7 @@ function updateAdminFly() {
   const speed = pressed(21) ? 24 : 8;
   const distance = speed * elapsedSeconds / magnitude;
   const position = player.position;
-  mp.game.entity.setEntityCoordsNoOffset(
+  mp.game.entity.setCoordsNoOffset(
     player.handle,
     position.x + moveX * distance,
     position.y + moveY * distance,
@@ -3143,7 +3164,10 @@ function openAdmin(payload) {
       settingsOpen || adminOpen || hudNotificationOpen || currentPhoneCall) return;
   let bootstrap = payload;
   if (typeof payload === 'string') {
-    if (payload.length > 20000) return;
+    if (payload.length > 256 * 1024) {
+      console.error('[RageRP admin] Admin menu state is too large.');
+      return;
+    }
     try {
       bootstrap = JSON.parse(payload);
     } catch (error) {
@@ -4255,7 +4279,7 @@ mp.events.add('render', () => {
       !phoneOpen && !inventoryOpen && !dealershipOpen && !businessOpen &&
       !settingsOpen && !registrationOpen &&
       typeof mp.game.ui.displayAmmoThisFrame === 'function') {
-    mp.game.ui.displayAmmoThisFrame();
+    mp.game.ui.displayAmmoThisFrame(true);
   }
   const hideNativeCrosshair = Date.now() < settingsCloseInputLockUntil ||
     !clientSettings.combat.showCrosshair ||

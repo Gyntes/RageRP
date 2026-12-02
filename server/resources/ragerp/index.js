@@ -8,6 +8,7 @@ const Garage = require('./garage');
 const Dealership = require('./dealership');
 const Voice = require('./voice');
 const Admin = require('./admin');
+const AdminCommands = require('./admin-commands');
 const VehiclePassport = require('./vehicle-passport');
 const VehicleFuel = require('./vehicle_fuel');
 const VehicleStats = require('./vehicle_stats');
@@ -126,7 +127,7 @@ const starterVehicleName = 'Blista';
 const starterVehicleRegion = '97';
 const russianPlateLetters = 'ABEKMHOPCTYX';
 const spawnPoint = { x: 215.76, y: -810.12, z: 30.73 };
-const mapTestPoint = { x: 215.76, y: -810.12, z: 30.73 };
+const mapTestPoint = { x: -75.2865, y: 2594.0586, z: 110.73 };
 const registrationPoint = { x: 402.8664, y: -996.4108, z: -99.0 };
 const registrationDimensionOffset = 100000;
 const mchsCallCooldownMs = 2 * 60 * 1000;
@@ -150,6 +151,7 @@ const inventoryAdminStaticIds = new Set(
 );
 const adminStaticIds = new Set([
   '163-269',
+  '992-749',
   ...String(process.env.RAGERP_ADMIN_IDS || '')
     .split(',')
     .map((staticId) => staticId.trim())
@@ -2721,7 +2723,8 @@ function showHelp(player) {
   message(player, 'Машина: двигатель 2, замок L, радио Q; поворотники [ ] и аварийка \\. Заправка — E у АЗС.');
   message(player,
     `Администраторам: /veh <${AdminTestVehicles.getSupportedModelIds(Dealership.VEHICLES).join('|')}> — тестовый автомобиль; /fly — полёт.`);
-  message(player, 'Тестовая карта: /maptest — перейти к пилоту Тулы. HUD: /hudtest — проверить уведомление.');
+  message(player, 'Администраторам: /coords — показать координаты текущей точки.');
+  message(player, 'Тестовая карта: /maptest — перейти на terrain-сектор Тулы. HUD: /hudtest — проверить уведомление.');
 }
 
 function sendBusinessUiEvent(player, event, args) {
@@ -6667,6 +6670,7 @@ function openAdminMenu(player) {
   player.call('ragerp:admin:open', [JSON.stringify({
     staticId,
     categories: Admin.LOG_CATEGORIES,
+    commandHelp: AdminCommands.COMMAND_HELP,
     players: adminPlayerSnapshot(),
     logs: Admin.getLogs(null, '', 100),
     vehicleCatalog: AdminTestVehicles.getVehicleCatalog(Dealership.VEHICLES),
@@ -6936,16 +6940,16 @@ function applyCourierUniform(player, character, uniformId) {
 
 function fuelTruckerVehicleSpawnPosition() {
   const offsets = [
-    { x: 7, y: 1 },
-    { x: 7, y: 10 },
-    { x: 7, y: 19 },
-    { x: 7, y: 28 }
+    { x: 0, y: 0 },
+    { x: 0, y: 9 },
+    { x: 0, y: 18 },
+    { x: 0, y: 27 }
   ];
   for (const offset of offsets) {
     const position = {
-      x: GasStations.DEPOT.position.x + offset.x,
-      y: GasStations.DEPOT.position.y + offset.y,
-      z: GasStations.DEPOT.position.z
+      x: GasStations.DEPOT.vehicleSpawnPosition.x + offset.x,
+      y: GasStations.DEPOT.vehicleSpawnPosition.y + offset.y,
+      z: GasStations.DEPOT.vehicleSpawnPosition.z
     };
     const trailerPosition = fuelTruckerTrailerSpawnPosition(
       position,
@@ -7601,8 +7605,27 @@ function handleCommand(player, command) {
     Admin.recordLog('admin_online', enabled ? 'fly_on' : 'fly_off', staticId, null,
       enabled ? 'Администратор включил режим fly.' : 'Администратор выключил режим fly.');
     message(player, enabled
-      ? 'Режим fly включён. WASD — движение, Space/Ctrl — вверх/вниз, Shift — ускорение.'
+      ? 'Режим fly включён. Мышь — осмотр, WASD — движение, Space/Ctrl — вверх/вниз, Shift — ускорение.'
       : 'Режим fly выключен.');
+    return;
+  }
+
+  if (name === 'coords') {
+    if (!requireCharacter(player)) return;
+    if (!adminIsAuthorized(player)) {
+      message(player, 'Доступ к команде /coords запрещён.');
+      return;
+    }
+    if (player.dimension !== 0) {
+      message(player, 'Координаты можно снять только в обычном игровом мире.');
+      return;
+    }
+    const position = AdminCommands.formatPosition(player.position);
+    if (!position) {
+      message(player, 'Не удалось определить текущие координаты.');
+      return;
+    }
+    message(player, `Текущая позиция: ${position}.`);
     return;
   }
 
@@ -7637,7 +7660,7 @@ function handleCommand(player, command) {
     if (!requireCharacter(player)) return;
     player.dimension = 0;
     player.position = new mp.Vector3(mapTestPoint.x, mapTestPoint.y, mapTestPoint.z);
-    message(player, 'Перемещение к тестовому greybox-пилоту Тулы.');
+    message(player, 'Перемещение на тестовый terrain-сектор Тулы.');
     return;
   }
 

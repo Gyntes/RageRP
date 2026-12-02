@@ -1,0 +1,176 @@
+{
+  "name": "tula_city_sector_center_v1",
+  "status": "3d-greybox-distance-compressed",
+  "source": {
+    "osm": [
+      "map/source/tula_city_network.osm",
+      "map/source/tula_pilot.osm",
+      "map/source/tula_city_buildings_sw.osm",
+      "map/source/tula_city_buildings_se.osm",
+      "map/source/tula_city_buildings_nw.osm",
+      "map/source/tula_city_buildings_ne.osm"
+    ],
+    "projection": "WGS84 EPSG:4326",
+    "attribution": "© OpenStreetMap contributors",
+    "license": "ODbL-1.0",
+    "kremlin_osm": "map/source/tula_center.osm",
+    "boundary": "map/tula_sector_poc/boundary.geojson"
+  },
+  "boundary_clip": {
+    "policy": "clip_exact",
+    "components": 1,
+    "holes": 0,
+    "line_method": "boundary-edge intersections",
+    "polygon_method": "constrained Delaunay triangulation"
+  },
+  "world_origin": {
+    "wgs84": {
+      "longitude": 37.6175,
+      "latitude": 54.193
+    },
+    "local": {
+      "east_m": 0.0,
+      "north_m": 0.0,
+      "up_m": 0.0
+    },
+    "gta_world": {
+      "x": -75.2865,
+      "y": 2594.0586,
+      "z": 30.73,
+      "status": "whole-gta-fit-candidate",
+      "spawn_changed": false
+    }
+  },
+  "transform": {
+    "distance_scale": 0.44,
+    "vertical_scale": 0.44,
+    "horizontal_formula": [
+      "(lon - 37.6175) * 111320 * cos(54.193 rad) * 0.44",
+      "(lat - 54.193) * 111320 * 0.44"
+    ],
+    "vertical_formula": "up_m * 0.44",
+    "units": "metres",
+    "axis": {
+      "east": "+X",
+      "north": "+Y",
+      "up": "+Z"
+    },
+    "gta_world_mapping": [
+      "gta_x = -75.2865 + east_m",
+      "gta_y = 2594.0586 + north_m",
+      "gta_z = 30.73 + up_m * 0.44"
+    ]
+  },
+  "outputs": {
+    "blend": "map/tula_city_tiles/center/tula_city_sector_center_v1.blend",
+    "obj": "map/tula_city_tiles/center/tula_city_sector_center_v1.obj",
+    "mtl": "map/tula_city_tiles/center/tula_city_sector_center_v1.mtl"
+  },
+  "bridge_preview": {
+    "source_tag": "bridge",
+    "target_clearance_m": 2.2,
+    "base_clearance_m": 0.44,
+    "ramp_length_m": 35.2,
+    "profile": "smoothstep ramps based on distance through connected bridge ways; shared OSM nodes use the same height",
+    "connected_profile_components": 215,
+    "height_data": "provisional; OSM bridge ways have no elevation or height tags"
+  },
+  "counts": {
+    "osm_nodes": 310267,
+    "buildings": 1677,
+    "roads": 1573,
+    "bridges": 36,
+    "waterways": 7,
+    "water_areas": 10,
+    "water_multipolygon_relations": 33,
+    "water_multipolygon_outer_rings": 33,
+    "water_multipolygon_holes": 13,
+    "railways": 41,
+    "fortification_wall_ways": 21,
+    "fortification_wall_segments": 282,
+    "fortification_gate_openings": 5,
+    "fortification_building_parts": 5,
+    "fortification_building_part_supports": 2,
+    "fortification_towers": 9,
+    "fortification_gate_towers": 4,
+    "fortification_round_towers": 4,
+    "fortification_square_towers": 1
+  },
+  "fortifications": {
+    "name": "Кремль",
+    "osm_relation_id": "7042001",
+    "wall_default_height_m": 10.0,
+    "wall_width_m": 3.0,
+    "gate_opening_width_m": 3.0,
+    "building_parts": 5,
+    "building_part_supports": 2,
+    "tower_count": 9,
+    "gate_tower_count": 4,
+    "round_tower_count": 4,
+    "square_tower_count": 1,
+    "gate_towers": [
+      {
+        "direction": "east",
+        "name": "Ivanovsky Gate Tower",
+        "gate_id": "way:407974181:segment:0",
+        "longitude": 37.6223247,
+        "latitude": 54.1941946
+      },
+      {
+        "direction": "north",
+        "name": "Water Gate Tower",
+        "gate_id": "way:618975738:segment:0",
+        "longitude": 37.6209334,
+        "latitude": 54.1960938
+      },
+      {
+        "direction": "south",
+        "name": "Odoevsky Gate Tower",
+        "gate_id": "2439725003",
+        "longitude": 37.6193442,
+        "latitude": 54.1942721
+      },
+      {
+        "direction": "west",
+        "name": "Pyatnitsky Gate Tower",
+        "gate_id": "2439725036",
+        "longitude": 37.6184596,
+        "latitude": 54.1959253
+      }
+    ],
+    "round_tower_positions": [
+      {
+        "longitude": 37.6195175,
+        "latitude": 54.1967404
+      },
+      {
+        "longitude": 37.623391,
+        "latitude": 54.194946
+      },
+      {
+        "longitude": 37.6212259,
+        "latitude": 54.193453
+      },
+      {
+        "longitude": 37.6174001,
+        "latitude": 54.1951401
+      }
+    ],
+    "square_tower_position": {
+      "longitude": 37.62014800931826,
+      "latitude": 54.196358510266634
+    },
+    "entrance_data": "3 OSM barrier=gate nodes and 2 mapped highway crossings",
+    "tower_layout": "Four gate towers snap to the four cardinal mapped entrances; four round corner towers and one square northern tower are placed from the OSM perimeter.",
+    "height_data": "OSM wall height tags where present; otherwise a 10 m greybox estimate. Tower proportions and wall crenellations are visual approximations from historical descriptions and photographs."
+  },
+  "not_ready": [
+    "GTA V world coordinates",
+    "RAGE MP asset package",
+    "terrain",
+    "bridge and tunnel elevations",
+    "collision",
+    "interiors",
+    "LOD"
+  ]
+}

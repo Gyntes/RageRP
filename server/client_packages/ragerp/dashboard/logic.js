@@ -2,7 +2,8 @@
   const logic = factory();
   if (typeof module !== 'undefined' && module.exports) module.exports = logic;
   if (root) root.ragerpDashboardLogic = logic;
-})(typeof window !== 'undefined' ? window : null, function () {
+})(typeof globalThis !== 'undefined' ? globalThis :
+  typeof window !== 'undefined' ? window : null, function () {
   const supportedVehicleModels = Object.freeze([
     'blista',
     'bmwm5g90',

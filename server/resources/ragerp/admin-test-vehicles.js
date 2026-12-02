@@ -4,6 +4,7 @@ const vehicles = Object.freeze({
   ragerp_vaz2106: Object.freeze({ name: 'ВАЗ-2106', plate: 'TEST2106' }),
   ragerp_vaz2114: Object.freeze({ name: 'ВАЗ-2114', plate: 'TEST2114' })
 });
+const dlcVehicles = require('./dlc-vehicle-models.json');
 
 function getVehicle(modelId, dealershipVehicles) {
   if (typeof modelId !== 'string') return null;
@@ -29,6 +30,18 @@ function getVehicleCatalog(dealershipVehicles) {
   }));
   const knownModels = new Set(catalog.map((vehicle) => vehicle.modelId));
   const knownCatalogIds = new Set();
+
+  dlcVehicles.forEach((vehicle) => {
+    const modelId = vehicle.modelId;
+    if (knownModels.has(modelId)) return;
+    knownModels.add(modelId);
+    catalog.push({
+      modelId,
+      name: vehicle.name || modelId,
+      plate: `TEST${modelId.replace(/[^a-z0-9]/g, '').slice(0, 4).toUpperCase()}`,
+      spawnable: true
+    });
+  });
 
   (Array.isArray(dealershipVehicles) ? dealershipVehicles : []).forEach((vehicle) => {
     if (!vehicle || typeof vehicle !== 'object') return;

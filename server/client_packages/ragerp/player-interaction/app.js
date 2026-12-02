@@ -151,6 +151,9 @@
   });
 
   window.ragerpPlayerInteraction = {
+    setTargetName: function (name) {
+      targetName.textContent = String(name || 'Игрок').slice(0, 48);
+    },
     setPlayerMode: setPlayerMode,
     setVehicleMode: setVehicleMode,
     setGeneralMode: setGeneralMode

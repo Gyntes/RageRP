@@ -1,0 +1,167 @@
+{
+  "name": "Tula sector DEM terrain preview",
+  "status": "terrain-preview-not-game-ready",
+  "source": {
+    "dem": "map/source/Copernicus_DSM_COG_10_N54_00_E037_00_DEM.tif",
+    "dem_url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N54_00_E037_00_DEM/Copernicus_DSM_COG_10_N54_00_E037_00_DEM.tif",
+    "dem_product": "Copernicus DEM GLO-30",
+    "dem_type": "Digital Surface Model (DSM)",
+    "resolution_m": 30,
+    "source_tile_md5": "7B2597F505236198CB7D6D3B28ED597E",
+    "cropped_grid": "map/source/tula_center_sector_dem_grid_30m.f32",
+    "attribution": "Contains modified Copernicus DEM data (2021).",
+    "license": "Copernicus DEM licence; review terms before redistribution.",
+    "clip_boundary_geojson": "map/tula_sector_poc/boundary.geojson",
+    "base_city_manifest": "map/tula_city_tiles/center/tula_city_sector_center_rebuild_20261202_1435_no_tram_quads_manifest.json"
+  },
+  "world_origin": {
+    "wgs84": {
+      "longitude": 37.6175,
+      "latitude": 54.193
+    },
+    "gta_world": {
+      "x": -75.2865,
+      "y": 2594.0586,
+      "z": 30.73,
+      "spawn_changed": false
+    },
+    "baseline_elevation_m": 161.47781677245513
+  },
+  "transform": {
+    "horizontal_scale": 0.44,
+    "vertical_scale": 0.44,
+    "height_mode": "DEM elevation relative to the WGS84 origin sample, multiplied by vertical_scale",
+    "units": "metres",
+    "axis": {
+      "east": "+X",
+      "north": "+Y",
+      "up": "+Z"
+    }
+  },
+  "coverage_wgs84": {
+    "north": 54.2019831117499,
+    "south": 54.1840168882501,
+    "west": 37.6021457431955,
+    "east": 37.6328542568045
+  },
+  "grid": {
+    "width": 587,
+    "height": 861,
+    "sample_count": 505407,
+    "pixel_step_degrees": {
+      "longitude": 0.00041666666666666664,
+      "latitude": 0.0002777777777777778
+    },
+    "elevation_range_m": [
+      149.15438842773438,
+      288.6650695800781
+    ],
+    "source_elevation_range_m": [
+      148.79063415527344,
+      289.6482238769531
+    ],
+    "relative_relief_source_m": [
+      -12.323428344720753,
+      127.187252807623
+    ],
+    "relative_relief_m": [
+      -5.422308471677131,
+      55.96239123535412
+    ]
+  },
+  "terrain_smoothing": {
+    "method": "one-pass 3x3 weighted low-pass blend with collision-matched triangular interpolation",
+    "strength": 0.5,
+    "mesh_subdivisions_per_grid_cell": 1,
+    "visual_shading": "smooth"
+  },
+  "terrain_mesh": {
+    "vertices": 5301,
+    "faces": 10044,
+    "local_bounds_m": {
+      "min_x": -440.0000000003383,
+      "max_x": 440.0000000003383,
+      "min_y": -439.9999999994458,
+      "max_y": 439.9999999994458,
+      "min_z": -5.171659667960579,
+      "max_z": 20.896017333961282
+    },
+    "clip_bounds_local": {
+      "min_x": -440.0000000003383,
+      "max_x": 440.0000000003383,
+      "min_y": -439.9999999994458,
+      "max_y": 439.9999999994458
+    },
+    "approximate_gta_bounds": {
+      "min_x": -515.2865000003383,
+      "max_x": 364.7135000003383,
+      "min_y": 2154.058600000554,
+      "max_y": 3034.0585999994455,
+      "min_z": 25.55834033203942,
+      "max_z": 51.626017333961286
+    },
+    "inside_approximate_gta_xy_limits": true,
+    "draped_feature_vertices": 474558,
+    "ribbon_surface_clearance_m": 0.44,
+    "road_surface_clearance_m": 0.22,
+    "building_foundation_clearance_m": 0.154,
+    "ribbon_max_segment_length_m": 2.4998553767202614,
+    "minimum_ribbon_triangle_clearance_m": 0.06967806816101074,
+    "required_ribbon_ground_clearance_m": 0.044000000000000004,
+    "ribbon_faces_after_densification": 391407,
+    "road_densification": {
+      "method": "quad-grid subdivision",
+      "face_topology": "quads",
+      "maximum_segment_length_gta": 2.4998553767202614,
+      "road_faces": {
+        "triangles": 0,
+        "quads": 356263,
+        "other": 0
+      },
+      "bridge_faces": {
+        "triangles": 0,
+        "quads": 2385,
+        "other": 0
+      },
+      "source_degenerate_triangles_removed": 0
+    },
+    "water_area_faces_after_densification": 5157,
+    "water_area_max_segment_length_m": 5.982696255260635,
+    "water_area_height_mode": "local terrain-clamped surface at per-component median DSM level",
+    "water_area_level_statistic": "median",
+    "water_area_level_count": 10,
+    "water_area_level_elevation_range_m": [
+      151.81015556512614,
+      173.5365622030082
+    ],
+    "water_area_max_level_rise_above_median_m": 8.549002496422617,
+    "water_area_level_offset_m": 0.44,
+    "water_area_max_local_terrain_lift_m": 7.549002496422617,
+    "minimum_water_area_triangle_clearance_m": 0.3124152421951294,
+    "water_area_triangle_overlap_detected": false,
+    "bridge_surfaces": 28,
+    "bridge_faces_after_densification": 2385,
+    "bridge_max_segment_length_m": 2.494899274253607,
+    "bridge_target_clearance_m": 2.2,
+    "bridge_ramp_length_m": 35.2,
+    "bridge_height_mode": "connected network profile with per-component clearance adjustment",
+    "bridge_path_count": 28,
+    "bridge_profile_component_count": 25,
+    "minimum_bridge_triangle_clearance_m": 0.43335825204849243,
+    "leveled_building_foundations": 1679,
+    "minimum_building_foundation_clearance_m": 0.15399999999999991,
+    "leveled_fortification_vertices": 6533,
+    "fortification_foundation_clearance_m": 0.154
+  },
+  "outputs": {
+    "blend": "map/tula_city_tiles/center/tula_city_sector_center_rebuild_20261202_1435_no_tram_quads_terrain_preview.blend"
+  },
+  "not_ready": [
+    "bare-earth terrain; the source is a DSM and includes surface influence",
+    "bridge and tunnel elevations",
+    "collision",
+    "LOD",
+    "RAGE MP asset package",
+    "replacement of the GTA V world"
+  ]
+}

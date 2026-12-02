@@ -1,0 +1,346 @@
+{
+  "type": "FeatureCollection",
+  "name": "Tula government, civic, and criminal organization RP POI candidate zones",
+  "description": "Approximate candidate zone centers for ten server government factions, four supplemental civic buildings, and three unassigned fictional organization bases. These are planning markers, not final building footprints or official facility locations.",
+  "licence": "OSM reference anchors © OpenStreetMap contributors, ODbL 1.0; fictional candidate points are project proposals.",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "government",
+        "map_code": "G01",
+        "name": "Правительство",
+        "poi_category": "server_faction",
+        "function_layer_id": "government",
+        "runtime_status": "faction_framework_exists_site_unbound",
+        "candidate_zone": "Центр-восток",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 171395331 tagged office=government; civic reference only, not asserted as the faction headquarters.",
+        "source_osm_way_id": "171395331",
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 53.5
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.629299, 54.191839]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "prosecutor",
+        "map_code": "G02",
+        "name": "Прокуратура",
+        "poi_category": "server_faction",
+        "candidate_zone": "Рядом с судом, отдельное здание",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Conceptual separate site near the courthouse cluster; kept distinct from the court candidate.",
+        "source_osm_way_id": null,
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 30.4
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.604852, 54.206077]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "investigative_committee",
+        "map_code": "G03",
+        "name": "Следственный комитет",
+        "poi_category": "server_faction",
+        "candidate_zone": "Северо-западный civic-кластер",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Conceptual adjacent site near the courthouse cluster; no real agency building is asserted.",
+        "source_osm_way_id": null,
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 86.8
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.611, 54.208]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "police",
+        "map_code": "G04",
+        "name": "УВД",
+        "poi_category": "server_faction",
+        "candidate_zone": "Юго-западный центр",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 234251084 tagged amenity=police; public-service anchor, not a final game placement.",
+        "source_osm_way_id": "234251084",
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 51.1
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.601938, 54.177977]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "gibdd",
+        "map_code": "G05",
+        "name": "ГИБДД",
+        "poi_category": "server_faction",
+        "candidate_zone": "Восточный магистральный коридор",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "OSM way 235957042 tagged amenity=police used only as a public-safety/road-access anchor; not identified as a GIBDD facility.",
+        "source_osm_way_id": "235957042",
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 163.7
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.640151, 54.200838]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "fsb",
+        "map_code": "G06",
+        "name": "ФСБ",
+        "poi_category": "server_faction",
+        "candidate_zone": "Северо-восточный коридор",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictionalized candidate zone near a primary road; not a real FSB facility location or replica.",
+        "source_osm_way_id": null,
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 16.6
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.655, 54.23]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "fsin",
+        "map_code": "G07",
+        "name": "ФСИН",
+        "poi_category": "server_faction",
+        "candidate_zone": "Юго-западная периферия",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictionalized peripheral candidate zone; not a real prison or correctional facility location.",
+        "source_osm_way_id": null,
+        "nearest_major_road_class": "tertiary",
+        "nearest_major_road_distance_m": 242.2
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.552, 54.125]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "mchs",
+        "map_code": "G08",
+        "name": "МЧС",
+        "poi_category": "server_faction",
+        "candidate_zone": "Центральная пожарная часть",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 203655337 tagged amenity=fire_station; service-response anchor, not a final game placement.",
+        "source_osm_way_id": "203655337",
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 83.5
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.610997, 54.185751]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "medical",
+        "map_code": "G09",
+        "name": "Минздрав",
+        "poi_category": "server_faction",
+        "function_layer_id": "hospital",
+        "runtime_status": "faction_framework_exists_site_unbound",
+        "candidate_zone": "Центральный медицинский кластер",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 201762446 tagged amenity=hospital; public medical-service anchor, not a final game placement.",
+        "source_osm_way_id": "201762446",
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 100.4
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.613842, 54.194819]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "army",
+        "map_code": "G10",
+        "name": "Армия",
+        "poi_category": "server_faction",
+        "function_layer_id": "military_base",
+        "runtime_status": "faction_framework_exists_site_unbound",
+        "candidate_zone": "Юго-восточная периферия",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictionalized peripheral candidate zone near a secondary road; not a real military installation location or replica.",
+        "source_osm_way_id": null,
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 245.7
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.7, 54.15]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "court",
+        "map_code": "A01",
+        "name": "Суд",
+        "poi_category": "supplemental_civic_building",
+        "candidate_zone": "Северо-западный civic-кластер",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 170842193 tagged amenity=courthouse; public judicial anchor, not a final game placement.",
+        "source_osm_way_id": "170842193",
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 33.2
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.606852, 54.207577]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "military_commissariat",
+        "map_code": "A02",
+        "name": "Военкомат",
+        "poi_category": "supplemental_civic_building",
+        "candidate_zone": "Северо-западная городская зона",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "OSM way 480810731 tagged military=office and named Военкомат; public reference anchor, not a final game placement.",
+        "source_osm_way_id": "480810731",
+        "nearest_major_road_class": "tertiary",
+        "nearest_major_road_distance_m": 118.2
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.593586, 54.201449]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "fso",
+        "map_code": "A03",
+        "name": "ФСО",
+        "panel_label": "ФСО — рядом с Правительством",
+        "poi_category": "supplemental_civic_building",
+        "candidate_zone": "Правительственный кластер, около 220 м от G01",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictionalized candidate zone approximately 220 m north of G01 Government and over 2 km from G02 Prosecutor; not a real FSO facility location or replica.",
+        "source_osm_way_id": null,
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 53.2
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.629299, 54.193839]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "fsvng",
+        "map_code": "A04",
+        "name": "Росгвардия / ФСВНГ",
+        "poi_category": "supplemental_civic_building",
+        "function_layer_id": "fsvng",
+        "runtime_status": "planned_faction_not_in_runtime",
+        "candidate_zone": "Административный кластер, отдельный объект",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional candidate for a separate Rosgvardia/FSVNG point about 600 m from G01 Government and 390 m from A03 FSO; not a real agency facility or location.",
+        "source_osm_way_id": null,
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 80.4
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.632, 54.197]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "crime_base_01",
+        "map_code": "K01",
+        "name": "Резервная база организации 1",
+        "poi_category": "criminal_org_base_candidate",
+        "organization_id": null,
+        "candidate_zone": "Северо-западная промышленная зона",
+        "coordinate_quality": "conceptual_area_center",
+        "outside_current_building_footprints": true,
+        "placement_basis": "Fictional unassigned RP base candidate outside currently mapped building footprints near an industrial/warehouse cluster; not a real organization or private address.",
+        "source_osm_way_id": null,
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 69.2
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.578124, 54.228959]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "crime_base_02",
+        "map_code": "K02",
+        "name": "Резервная база организации 2",
+        "poi_category": "criminal_org_base_candidate",
+        "organization_id": null,
+        "candidate_zone": "Западный промышленный коридор",
+        "coordinate_quality": "conceptual_area_center",
+        "outside_current_building_footprints": true,
+        "placement_basis": "Fictional unassigned RP base candidate outside currently mapped building footprints near an industrial/warehouse cluster; not a real organization or private address.",
+        "source_osm_way_id": null,
+        "nearest_major_road_class": "tertiary",
+        "nearest_major_road_distance_m": 65.7
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.575561, 54.196997]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "crime_base_03",
+        "map_code": "K03",
+        "name": "Резервная база организации 3",
+        "poi_category": "criminal_org_base_candidate",
+        "organization_id": null,
+        "candidate_zone": "Восточный складской/логистический кластер",
+        "coordinate_quality": "conceptual_area_center",
+        "outside_current_building_footprints": true,
+        "placement_basis": "Fictional unassigned RP base candidate outside currently mapped building footprints near an industrial/warehouse cluster; not a real organization or private address.",
+        "source_osm_way_id": null,
+        "nearest_major_road_class": "tertiary",
+        "nearest_major_road_distance_m": 81.9
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.686369, 54.20812]
+      }
+    }
+  ]
+}

@@ -343,8 +343,13 @@
       state = normalizeSettings(JSON.parse(localStorage.getItem(storageKey) || 'null'));
     } catch (error) {
       console.error('[RageRP settings] Could not read local settings:', error);
+      try {
+        localStorage.removeItem(storageKey);
+      } catch (storageError) {
+        console.error('[RageRP settings] Could not clear invalid local settings:', storageError);
+      }
       state = cloneDefaults();
-      showToast('Сохранённые настройки не прочитаны; загружены значения по умолчанию.');
+      showToast('Сохранённые настройки повреждены; восстановлены значения по умолчанию.');
     }
     renderSettings();
     persistAndApply();

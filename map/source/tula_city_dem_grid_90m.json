@@ -1,0 +1,20 @@
+﻿{
+    "first_row":  839,
+    "tile_left_pixel_center_longitude":  36.999375,
+    "width":  198,
+    "first_column":  398,
+    "boundary_wgs84":  {
+                           "north":  54.2998918,
+                           "south":  54.0618514,
+                           "west":  37.4986875,
+                           "east":  37.7415669
+                       },
+    "height":  290,
+    "pixel_step_longitude":  0.00125,
+    "tile_top_pixel_center_latitude":  55.000416666666666,
+    "source_tile":  "Copernicus_DSM_COG_30_N54_00_E037_00_DEM.tif",
+    "sample_order":  "north-to-south, west-to-east, float32 little-endian",
+    "source_md5":  "9C40DAC3ED2E14AAF54D3E5085671206",
+    "pixel_step_latitude":  0.00083333333333333339,
+    "source_resolution_m":  90
+}
