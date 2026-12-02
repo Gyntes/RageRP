@@ -383,6 +383,10 @@ test('army invitations become available at Major and accepted members get the ba
   const fixture = createManager();
   context.after(() => fs.rmSync(fixture.directory, { recursive: true, force: true }));
 
+  assert.ok(fixture.manager.snapshot('100-003').availableFactions.some((faction) =>
+    faction.id === 'army' && faction.name === 'ВС РФ'
+  ));
+
   const captainInvite = fixture.manager.invite(
     'faction',
     'army',
