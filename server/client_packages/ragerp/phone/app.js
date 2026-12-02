@@ -5,7 +5,7 @@
   const homeAppsRail = document.getElementById('home-apps-rail');
   const homePages = Array.from(document.querySelectorAll('[data-app-page]'));
   const homePageIndicator = document.getElementById('home-page-indicator');
-  const homeDock = document.getElementById('home-dock');
+  const homeQuickActionsButton = document.getElementById('home-quick-actions');
   const appScreen = document.getElementById('app-screen');
   const bottomNav = document.getElementById('bottom-nav');
   const quickActionsOverlay = document.getElementById('quick-actions-overlay');
@@ -1670,17 +1670,7 @@
     event.stopPropagation();
     suppressHomeClick = false;
   }, true);
-  homeDock.addEventListener('click', function (event) {
-    const button = event.target.closest('[data-home-action]');
-    if (!button) return;
-    if (button.dataset.homeAction === 'quick') {
-      openQuickActions();
-    } else if (button.dataset.homeAction === 'vehicle') {
-      sendAction('starter-vehicle', {});
-    } else if (button.dataset.homeAction === 'lock') {
-      lockPhone();
-    }
-  });
+  homeQuickActionsButton.addEventListener('click', openQuickActions);
   quickActionsOverlay.addEventListener('click', function (event) {
     if (event.target === quickActionsOverlay || event.target.closest('[data-close-quick-actions]')) {
       closeQuickActions();
@@ -1696,6 +1686,8 @@
     if (actionButton && actionButton.dataset.quickAction === 'vehicle') {
       closeQuickActions();
       sendAction('starter-vehicle', {});
+    } else if (actionButton && actionButton.dataset.quickAction === 'lock') {
+      lockPhone();
     }
   });
 

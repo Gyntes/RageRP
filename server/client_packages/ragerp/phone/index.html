@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <title>Телефон</title>
-  <link rel="stylesheet" href="style.css?v=20261130-02">
+  <link rel="stylesheet" href="style.css?v=20261202-01">
 </head>
 <body>
   <main class="phone-shell" id="phone-shell" data-wallpaper="night">
@@ -24,7 +24,9 @@
               <h1 id="home-clock">09:41</h1>
               <span id="home-name">Мобильная связь</span>
             </div>
-            <div class="home-clock-widget" aria-hidden="true"><span></span></div>
+            <button class="home-quick-button" id="home-quick-actions" type="button" aria-label="Быстрые сервисы">
+              <span aria-hidden="true">⋯</span><small>Сервисы</small>
+            </button>
           </div>
           <div class="app-pages-viewport" id="home-apps-viewport">
             <div class="app-pages-rail" id="home-apps-rail">
@@ -54,14 +56,14 @@
             <button class="home-page-dot" data-home-page="2" type="button" aria-label="Страница 3"></button>
           </nav>
           <div class="home-dock" id="home-dock">
-            <button type="button" data-home-action="quick" aria-label="Быстрые действия">
-              <span class="dock-icon dock-actions" aria-hidden="true">★</span><small>Действия</small>
+            <button type="button" data-open-app="contacts" aria-label="Открыть контакты">
+              <span class="dock-icon dock-contacts" aria-hidden="true">◎</span><small>Контакты</small>
             </button>
-            <button type="button" data-home-action="vehicle" aria-label="Вызвать личную машину">
-              <span class="dock-icon dock-vehicle" aria-hidden="true">◈</span><small>Моя машина</small>
+            <button type="button" data-open-app="messages" aria-label="Открыть сообщения">
+              <span class="dock-icon dock-messages" aria-hidden="true">▤</span><small>Сообщения</small>
             </button>
-            <button type="button" data-home-action="lock" aria-label="Блокировка экрана">
-              <span class="dock-icon dock-lock" aria-hidden="true">▣</span><small>Блокировка</small>
+            <button type="button" data-open-app="gps" aria-label="Открыть навигацию">
+              <span class="dock-icon dock-gps" aria-hidden="true">⌖</span><small>Навигация</small>
             </button>
           </div>
         </section>
@@ -85,10 +87,10 @@
           <div class="quick-actions-panel">
             <header><strong>Быстрые действия</strong><button type="button" data-close-quick-actions aria-label="Закрыть">×</button></header>
             <div class="quick-actions-grid">
-              <button type="button" data-quick-app="gps"><span>⌖</span>Навигация</button>
-              <button type="button" data-quick-app="messages"><span>▤</span>Сообщения</button>
-              <button type="button" data-quick-app="contacts"><span>◎</span>Контакты</button>
+              <button type="button" data-quick-app="documents"><span>✦</span>Документы</button>
+              <button type="button" data-quick-app="settings"><span>⚙</span>Настройки</button>
               <button type="button" data-quick-action="vehicle"><span>◈</span>Моя машина</button>
+              <button type="button" data-quick-action="lock"><span>▣</span>Блокировка</button>
             </div>
           </div>
         </section>
@@ -163,6 +165,6 @@
   <section class="prisoner-file-overlay" id="prisoner-file-overlay" hidden role="dialog" aria-modal="true" aria-label="Личное дело заключённого">
     <article class="prisoner-file-sheet" id="prisoner-file-sheet"></article>
   </section>
-  <script src="app.js?v=20261130-02"></script>
+  <script src="app.js?v=20261202-01"></script>
 </body>
 </html>

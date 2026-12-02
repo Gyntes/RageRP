@@ -242,10 +242,26 @@ button { color: inherit; }
 }
 
 .home-time-copy > span { display: inline-block; max-width: 175px; overflow: hidden; margin-top: 5px; color: rgba(225,234,248,.72); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.home-clock-widget { position: relative; display: grid; width: 68px; height: 68px; flex: none; place-items: center; border: 1px solid rgba(197,175,255,.72); border-radius: 50%; background: radial-gradient(circle at 35% 30%,rgba(196,170,255,.34),rgba(67,66,133,.18) 58%,rgba(16,25,55,.38)); box-shadow: 0 0 22px rgba(133,92,233,.28),inset 0 0 16px rgba(161,136,255,.16); }
-.home-clock-widget::before { position: absolute; inset: -5px; border: 1px dotted rgba(199,131,255,.55); border-radius: 50%; content: ""; }
-.home-clock-widget::after { position: absolute; top: 17px; left: 50%; width: 2px; height: 18px; border-radius: 2px; background: #f0e9ff; content: ""; transform: rotate(0deg); transform-origin: bottom; }
-.home-clock-widget span { position: absolute; top: 50%; left: 50%; width: 19px; height: 2px; border-radius: 2px; background: #f0e9ff; transform: translateY(-50%); }
+.home-quick-button {
+  display: flex;
+  width: 68px;
+  height: 68px;
+  flex: none;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  border: 1px solid rgba(197, 217, 255, .3);
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgba(103, 133, 186, .54), rgba(32, 48, 79, .58));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .24), inset 0 1px rgba(255,255,255,.13);
+  color: #f3f6ff;
+  cursor: pointer;
+}
+.home-quick-button > span { font-size: 30px; line-height: .8; }
+.home-quick-button small { color: rgba(238, 243, 255, .84); font-size: 9px; font-weight: 700; }
+.home-quick-button:hover { filter: brightness(1.12); transform: translateY(-1px); }
+.home-quick-button:focus-visible { outline: 2px solid #d3f67c; outline-offset: 3px; }
 
 .app-pages-viewport { min-height: 0; flex: 1; overflow: hidden; touch-action: pan-y; }
 .app-pages-rail { display: flex; width: 300%; height: 100%; transition: transform .28s cubic-bezier(.2,.8,.2,1); will-change: transform; }
@@ -331,9 +347,9 @@ button { color: inherit; }
   cursor: pointer;
 }
 .dock-icon { display: grid; width: 42px; height: 42px; place-items: center; border: 1px solid rgba(255,255,255,.17); border-radius: 13px; box-shadow: 0 5px 12px rgba(0,0,0,.25),inset 0 1px rgba(255,255,255,.16); font-size: 22px; }
-.dock-actions { background: linear-gradient(145deg,#65539c,#342c62); }
-.dock-vehicle { background: linear-gradient(145deg,#e85f56,#b73137); }
-.dock-lock { background: linear-gradient(145deg,#3b475c,#202838); }
+.dock-contacts { background: linear-gradient(145deg,#69baff,#3279dc); }
+.dock-messages { background: linear-gradient(145deg,#a8e567,#5d9c35); }
+.dock-gps { background: linear-gradient(145deg,#6fd9bb,#248a74); }
 .home-dock small { font-size: 10px; font-weight: 650; text-shadow: 0 1px 4px #000; }
 
 .home-page-indicator { display: flex; flex: none; justify-content: center; gap: 9px; padding: 9px 0 10px; }
@@ -1504,8 +1520,9 @@ button { color: inherit; }
   .home-screen { padding-top: 14px; }
   .home-date { min-height: 84px; margin-top: 3px; margin-bottom: 5px; }
   .home-date h1 { font-size: 45px; }
-  .home-clock-widget { width: 54px; height: 54px; }
-  .home-clock-widget::after { top: 13px; height: 15px; }
+  .home-quick-button { width: 54px; height: 54px; border-radius: 15px; }
+  .home-quick-button > span { font-size: 24px; }
+  .home-quick-button small { font-size: 8px; }
   .app-grid { gap: 6px 7px; }
   .app-icon > span { width: 49px; height: 49px; border-radius: 15px; }
   .app-icon small { font-size: 8px; }
