@@ -2,12 +2,26 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const Jobs = require('../server/resources/ragerp/jobs');
 
-test('job catalog exposes the referenced professions but enables only implemented jobs', () => {
-  assert.equal(Jobs.JOB_CATALOG.length, 8);
+test('job catalog enables the approved professions and preserves existing jobs', () => {
   assert.deepEqual(
     Jobs.JOB_CATALOG.filter((job) => job.available).map((job) => job.id),
-    ['courier', 'fuel-trucker']
+    [
+      'cash-collector',
+      'waste-collector',
+      'courier',
+      'driver',
+      'fuel-trucker',
+      'fishing',
+      'prospector',
+      'mushroom-picker',
+      'sweeper',
+      'mechanic',
+      'diver',
+      'clown',
+      'shawarma'
+    ]
   );
+  assert.ok(Jobs.JOB_CATALOG.every((job) => job.salary));
 });
 
 test('job experience is isolated per profession and each level requires more XP', () => {
