@@ -25,11 +25,11 @@ try {
     if ($pdo->query("SELECT setting_value FROM forum_settings WHERE setting_key = 'installed_at'")->fetchColumn() === false) {
         registration_upgrade_page(409, 'Сначала необходимо установить форум.', false);
     }
-    if ($pdo->query("SELECT setting_value FROM forum_settings WHERE setting_key = 'registration_verification_v1'")->fetchColumn() !== false) {
-        registration_upgrade_page(409, 'Обновление уже выполнено. Удалите upgrade-registration.php с хостинга.', false);
+    if ($pdo->query("SELECT setting_value FROM forum_settings WHERE setting_key = 'registration_profile_fields_v1'")->fetchColumn() !== false) {
+        registration_upgrade_page(409, 'Обновление профиля регистрации уже выполнено. Удалите upgrade-registration.php с хостинга.', false);
     }
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-        registration_upgrade_page(200, 'Добавляются подтверждение email и таблица одноразовых ключей. Существующие аккаунты сохранят доступ.', true);
+        registration_upgrade_page(200, 'Добавляются поля сервера и статического ID для регистрации. Существующие аккаунты сохранят доступ.', true);
     }
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         registration_upgrade_page(405, 'Метод не поддерживается.', false);
@@ -73,8 +73,11 @@ try {
     $pdo->beginTransaction();
     try {
         $pdo->exec('UPDATE users SET email_verified_at = created_at WHERE email_verified_at IS NULL');
-        $pdo->prepare('INSERT INTO forum_settings (setting_key, setting_value) VALUES (?, ?)')
-            ->execute(['registration_verification_v1', gmdate('Y-m-d\TH:i:s\Z')]);
+        $markSetting = $pdo->prepare(
+            'INSERT IGNORE INTO forum_settings (setting_key, setting_value) VALUES (?, ?)'
+        );
+        $markSetting->execute(['registration_verification_v1', gmdate('Y-m-d\TH:i:s\Z')]);
+        $markSetting->execute(['registration_profile_fields_v1', gmdate('Y-m-d\TH:i:s\Z')]);
         $pdo->commit();
     } catch (Throwable $error) {
         if ($pdo->inTransaction()) {
