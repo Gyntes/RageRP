@@ -45,6 +45,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+if exist "%SERVER_DIR%\client_packages\game_resources\dlcpacks\bmwm5g90\stream" rmdir /S /Q "%SERVER_DIR%\client_packages\game_resources\dlcpacks\bmwm5g90\stream"
 
 copy /Y "%~dp0conf.json" "%SERVER_DIR%\conf.json" >nul
 pushd "%SERVER_DIR%"

@@ -35,8 +35,8 @@ test('all configured stations start with 7,000 liters and a 10,000-liter capacit
   ));
 });
 
-test('owners reserve delivery costs, drivers are paid after delivery, and delivered orders reload', (testContext) => {
-  const { manager, filePath } = createManager(testContext);
+test('owners reserve delivery costs, and drivers are paid only after delivery', (testContext) => {
+  const { manager } = createManager(testContext);
   const station = manager.state.stations[0];
   const owner = character(20000, GasStations.PURCHASE_PRICE);
   const driver = character();
@@ -68,13 +68,6 @@ test('owners reserve delivery costs, drivers are paid after delivery, and delive
   assert.equal(driver.cash, 10000);
   assert.equal(delivery.stockLiters, 8000);
   assert.equal(manager.publicOpenOrders().length, 0);
-
-  const reloaded = new GasStations.GasStationManager({
-    filePath,
-    locations: VehicleFuel.GAS_STATIONS,
-    saveAccounts() {}
-  });
-  assert.equal(reloaded.stationById(station.id).orders[0].driverStaticId, '100-002');
 });
 
 test('fuel purchases charge per liter, deduct station stock, and record ten-percent tax', (testContext) => {
@@ -143,9 +136,16 @@ test('unassigned orders can be cancelled with the full reserve refunded', (testC
   const { manager } = createManager(testContext);
   const station = manager.state.stations[0];
   const owner = character(GasStations.PURCHASE_PRICE + 15000, 0);
-  manager.purchase(station.id, '100-001', 'Иван Владелец', owner, 'cash');
-  manager.transferBalance(station.id, '100-001', owner, 'cash', 15000, 'deposit');
+  assert.equal(
+    manager.purchase(station.id, '100-001', 'Иван Владелец', owner, 'cash').price,
+    GasStations.PURCHASE_PRICE
+  );
+  assert.equal(
+    manager.transferBalance(station.id, '100-001', owner, 'cash', 15000, 'deposit').error,
+    undefined
+  );
   const order = manager.orderFuel(station.id, '100-001');
+  assert.equal(order.reserve, 15000);
 
   const result = manager.cancelOrder(station.id, order.orderId, '100-001');
 

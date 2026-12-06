@@ -77,6 +77,9 @@ let truckerDepot = null;
 let truckerDepotMarker = null;
 let truckerDepotBlip = null;
 let truckerDepotInRange = false;
+let fishingSpot = null;
+let fishingSpotMarker = null;
+let fishingSpotBlip = null;
 let truckerRoute = null;
 let truckerRouteMarker = null;
 let truckerRouteBlip = null;
@@ -1973,6 +1976,65 @@ function setTruckerDepot(payload) {
     color: 2,
     dimension: 0,
     name: 'База дальнобойщиков',
+    scale: 0.75,
+    shortRange: true
+  });
+}
+
+function clearFishingSpot() {
+  if (fishingSpotMarker) fishingSpotMarker.destroy();
+  if (fishingSpotBlip) fishingSpotBlip.destroy();
+  fishingSpot = null;
+  fishingSpotMarker = null;
+  fishingSpotBlip = null;
+}
+
+function setFishingSpot(payload) {
+  if (typeof payload !== 'string' || payload.length > 500) {
+    console.error('[RageRP fishing] Invalid spot location payload.');
+    return;
+  }
+  let state;
+  try {
+    state = JSON.parse(payload);
+  } catch (error) {
+    console.error('[RageRP fishing] Could not parse spot location:', error);
+    return;
+  }
+  const position = state && state.position;
+  const radius = Number(state && state.radius);
+  if (!position ||
+      ![position.x, position.y, position.z].every((value) =>
+        Number.isFinite(Number(value))
+      ) ||
+      !Number.isFinite(radius) || radius < 2 || radius > 100) {
+    console.error('[RageRP fishing] Received invalid spot location.');
+    return;
+  }
+  clearFishingSpot();
+  fishingSpot = {
+    position: {
+      x: Number(position.x),
+      y: Number(position.y),
+      z: Number(position.z)
+    },
+    radius
+  };
+  const worldPosition = new mp.Vector3(
+    fishingSpot.position.x,
+    fishingSpot.position.y,
+    fishingSpot.position.z
+  );
+  fishingSpotMarker = mp.markers.new(1, worldPosition, 1.5, {
+    bobUpAndDown: false,
+    color: [88, 160, 255, 190],
+    dimension: 0,
+    visible: true
+  });
+  fishingSpotBlip = mp.blips.new(1, worldPosition, {
+    color: 3,
+    dimension: 0,
+    name: 'Место рыбалки',
     scale: 0.75,
     shortRange: true
   });
@@ -3991,6 +4053,7 @@ mp.events.add('ragerp:mchs:incidents', setMchsIncidentState);
 mp.events.add('ragerp:courier:state', setCourierRoute);
 mp.events.add('ragerp:jobs:office:location', setCourierOffice);
 mp.events.add('ragerp:jobs:trucker:depot:location', setTruckerDepot);
+mp.events.add('ragerp:fishing:location', setFishingSpot);
 mp.events.add('ragerp:trucker:route', setTruckerRoute);
 mp.events.add('ragerp:trucker:attach-trailer', (truckRemoteId, trailerRemoteId) => {
   setTimeout(() => {

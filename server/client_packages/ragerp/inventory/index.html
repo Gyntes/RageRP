@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Инвентарь | Tula RP</title>
-  <link rel="stylesheet" href="style.css?v=20261127-3">
+  <link rel="stylesheet" href="style.css?v=20261201-1">
 </head>
 <body>
   <main class="inventory-screen" id="inventory-screen">
@@ -99,11 +99,24 @@
             </div>
           </header>
 
+          <nav class="category-filter" id="category-filter" aria-label="Категории предметов">
+            <button class="category-tab is-active" type="button" data-category="all">Все</button>
+            <button class="category-tab" type="button" data-category="medical">Медицина</button>
+            <button class="category-tab" type="button" data-category="armor">Броня</button>
+            <button class="category-tab" type="button" data-category="tools">Инструменты</button>
+            <button class="category-tab" type="button" data-category="painkillers">Обезболивающее</button>
+            <button class="category-tab" type="button" data-category="weapons">Оружие</button>
+            <button class="category-tab" type="button" data-category="ammo">Патроны</button>
+            <button class="category-tab" type="button" data-category="food">Еда</button>
+            <button class="category-tab" type="button" data-category="supplies">Расходники</button>
+            <button class="category-tab" type="button" data-category="fishing">Рыбалка</button>
+          </nav>
+
           <div class="inventory-grid-wrap">
             <div class="inventory-grid" id="inventory-grid" aria-label="Сетка инвентаря"></div>
             <div class="empty-inventory" id="empty-inventory">
               <span class="empty-mark" aria-hidden="true">＋</span>
-              <strong>Пока пусто</strong>
+              <strong id="empty-inventory-title">Пока пусто</strong>
               <span>Предметы появятся здесь</span>
             </div>
           </div>
@@ -129,6 +142,6 @@
     </section>
     <div class="inventory-toast" id="inventory-toast" role="status" aria-live="polite"></div>
   </main>
-  <script src="app.js?v=20261127-3"></script>
+  <script src="app.js?v=20261201-1"></script>
 </body>
 </html>

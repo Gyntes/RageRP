@@ -58,6 +58,10 @@ if (-not (Test-Path -LiteralPath $packageCopy -PathType Leaf)) {
 
 Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'client_packages') -Force |
   Copy-Item -Destination $clientTarget -Recurse -Force
+$redundantServerStream = Join-Path $clientTarget 'game_resources\dlcpacks\bmwm5g90\stream'
+if (Test-Path -LiteralPath $redundantServerStream) {
+  Remove-Item -LiteralPath $redundantServerStream -Recurse -Force
+}
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'conf.json') -Destination (Join-Path $serverFiles 'conf.json') -Force
 
 Write-Host "RAGE MP server configured: $serverFiles"

@@ -8,7 +8,6 @@ const Garage = require('./garage');
 const Dealership = require('./dealership');
 const Voice = require('./voice');
 const Admin = require('./admin');
-const AdminCommands = require('./admin-commands');
 const VehiclePassport = require('./vehicle-passport');
 const VehicleFuel = require('./vehicle_fuel');
 const VehicleStats = require('./vehicle_stats');
@@ -28,10 +27,9 @@ const GasStations = require('./gas_stations');
 const Housing = require('./housing');
 const Reputation = require('./reputation');
 const JobSystem = require('./jobs');
-const JobActivities = require('./job-activities');
 const Medical = require('./medical');
 const Marketplace = require('./marketplace');
-const PlayerInteraction = require('./player-interaction');
+const Fishing = require('./fishing');
 
 const dataDirectory = path.join(__dirname, 'data');
 const accountsFile = path.join(dataDirectory, 'accounts.json');
@@ -41,17 +39,13 @@ const jobXpMultiplier = JobSystem.parseExperienceMultiplier(
 const TRUCKER_DELIVERY_TRUCK_RADIUS = 12;
 const TRUCKER_DELIVERY_TRAILER_RADIUS = 20;
 const TRUCKER_DELIVERY_COMBINATION_RADIUS = 35;
-const sessions = new Map();
 const FACTION_UNIFORM_ROOM_RADIUS_METERS = 3;
+const sessions = new Map();
 const courierRoutes = new Map();
 const courierActionCooldowns = new Map();
 const courierApplications = new Map();
 const courierOfficeVisits = new Set();
 const truckerApplications = new Map();
-const workApplications = new Map();
-const workRoutes = new Map();
-const workVehicles = new Map();
-const workActionCooldowns = new Map();
 const truckerDepotVisits = new Set();
 const fuelTruckerRoutes = new Map();
 const fuelTruckerCooldowns = new Map();
@@ -70,11 +64,12 @@ const openBusinessTypes = new Map();
 const housingSessions = new Map();
 const businessActionCooldowns = new Map();
 const inventoryActionCooldowns = new Map();
+const fishingCooldowns = new Map();
 const phoneMessageCooldowns = new Map();
 const factionActionCooldowns = new Map();
+const factionUniformTimeTracker = new FactionPayroll.UniformTimeTracker();
 const agencyActionCooldowns = new Map();
 const agencyDutySessions = new Map();
-const factionUniformTimeTracker = new FactionPayroll.UniformTimeTracker();
 const agencyPracticeRangeTargets = new Map();
 const agencyPracticeRangeObjects = new Map();
 const agencyPracticeRangeTargetPositions = new Map();
@@ -94,8 +89,6 @@ const medicalOperations = new Map();
 const medicalAdrenalineAttempts = new Map();
 const vehiclePassportShareRequests = new Map();
 const vehiclePassportShareCooldowns = new Map();
-const playerInteractionRequests = new Map();
-const playerInteractionRequestCooldowns = new Map();
 const phoneCallCooldowns = new Map();
 const vehicleLockCooldowns = new Map();
 const spawnedStarterVehicles = new Map();
@@ -122,8 +115,6 @@ const voiceRouteStates = new Map();
 const phoneCalls = new Map();
 const phoneCallByPlayer = new Map();
 const policeEscorts = new Map();
-const policeHandcuffs = new Map();
-const policeInteractionCooldowns = new Map();
 const adminFrozenPlayers = new Map();
 const adminFlyingPlayers = new Set();
 const phoneAds = [];
@@ -134,8 +125,6 @@ let hudNotificationSequence = 0;
 const voiceProximityRange = 15;
 const phoneCallTimeoutMs = 30000;
 const vehiclePassportRequestTimeoutMs = 30000;
-const playerInteractionRequestTimeoutMs = 30000;
-const playerInteractionActionRadius = 3;
 let vehiclePassportRequestSequence = 0;
 const vehicleAccountsSaveIntervalMs = 30000;
 const starterVehicleModel = 'blista';
@@ -143,7 +132,7 @@ const starterVehicleName = 'Blista';
 const starterVehicleRegion = '97';
 const russianPlateLetters = 'ABEKMHOPCTYX';
 const spawnPoint = { x: 215.76, y: -810.12, z: 30.73 };
-const mapTestPoint = { x: -75.2865, y: 2594.0586, z: 110.73 };
+const mapTestPoint = { x: 215.76, y: -810.12, z: 30.73 };
 const registrationPoint = { x: 402.8664, y: -996.4108, z: -99.0 };
 const registrationDimensionOffset = 100000;
 const mchsCallCooldownMs = 2 * 60 * 1000;
@@ -167,7 +156,6 @@ const inventoryAdminStaticIds = new Set(
 );
 const adminStaticIds = new Set([
   '163-269',
-  '992-749',
   ...String(process.env.RAGERP_ADMIN_IDS || '')
     .split(',')
     .map((staticId) => staticId.trim())
@@ -548,8 +536,6 @@ function checkpointPlayerPlaytime(player, now) {
   return true;
 }
 
-function characterFor(player) {
-  return getAccount(player).character;
 function factionUniformSessionMatches(account, session) {
   const character = account && account.character;
   if (!character || character.job !== 'unemployed') return false;
@@ -606,6 +592,8 @@ function checkpointFactionUniformOnDisconnect(player, now) {
   };
 }
 
+function characterFor(player) {
+  return getAccount(player).character;
 }
 
 function ensureCharacterInventory(character) {
@@ -659,8 +647,12 @@ function inventoryStateFor(player) {
         id: item.id,
         name: item.name,
         description: item.description,
+        category: item.category,
         type: item.type,
         equipSlot: item.equipSlot || '',
+        effect: item.effect || '',
+        usable: Boolean(item.effect || item.type === 'weapon'),
+        usesAmmo: Boolean(item.usesAmmo),
         weight: item.weight,
         maxStack: item.maxStack,
         icon: item.icon
@@ -740,7 +732,6 @@ function restoreInventoryWeapons(player, inventory) {
 
 function inventoryActionError(error) {
   const messages = {
-    'invalid-job': 'Для этого задания нужна другая профессия.',
     'already-equipped': 'Это оружие уже экипировано.',
     'armour-full': 'Броня уже полностью восстановлена.',
     'cannot-use': 'Этот предмет сейчас нельзя использовать.',
@@ -750,10 +741,16 @@ function inventoryActionError(error) {
     'invalid-item': 'Неизвестный предмет.',
     'invalid-slot': 'Указан неверный слот.',
     'no-character': 'Для этого действия нужен персонаж.',
+    'no-compatible-weapon': 'Нет экипированного оружия для этих патронов.',
+    'no-fishing-bait': 'Нужна наживка.',
+    'no-fishing-rod': 'Нужна удочка.',
     'no-vehicle-access': 'У тебя больше нет доступа к багажнику.',
     'no-space': 'В инвентаре нет свободного места.',
     'no-vehicle-trunk': 'Багажник не открыт.',
+    'ammo-full': 'Боезапас этого оружия уже полный.',
     'not-consumable': 'Этот предмет нельзя использовать.',
+    'not-fishing-spot': 'Ловить рыбу можно только у отмеченного места.',
+    'fishing-cooldown': 'Подожди перед следующей попыткой ловли.',
     'vehicle-too-far': 'Подойди ближе к автомобилю.',
     'slot-occupied': 'Сначала освободи выбранный слот.',
     'stack-full': 'В целевом слоте недостаточно места.',
@@ -772,6 +769,36 @@ function useInventorySlot(player, inventory, slotIndex) {
   const item = Inventory.ITEM_DEFINITIONS[stack.itemId];
   if (!item) return { error: 'invalid-item' };
   if (item.effect === 'adrenaline') return { error: 'cannot-use' };
+
+  if (item.effect === 'ammo') {
+    const result = Inventory.loadAmmo(inventory, slotIndex);
+    if (result.error) return result;
+    return {
+      inventory: result.inventory,
+      weaponAmmo: {
+        weaponName: result.weaponName,
+        ammo: result.ammo
+      },
+      notice: `Заряжено ${result.loaded} патр.`
+    };
+  }
+
+  if (item.effect === 'fishing') {
+    const result = Fishing.catchFish({
+      inventory,
+      position: player.position,
+      dimension: player.dimension,
+      now: Date.now(),
+      nextAvailableAt: fishingCooldowns.get(player.id),
+      roll: Math.random()
+    });
+    if (result.error) return result;
+    return {
+      inventory: result.inventory,
+      fishingCooldownUntil: result.nextAvailableAt,
+      notice: `Улов: ${Inventory.ITEM_DEFINITIONS[result.fishId].name}.`
+    };
+  }
 
   if (item.type === 'weapon') {
     const result = Inventory.equipItem(inventory, slotIndex, item.equipSlot);
@@ -849,9 +876,18 @@ function performInventoryAction(player, action, data) {
   if (result.weaponChange) {
     applyWeaponChange(player, result.weaponChange.previous, result.weaponChange.next);
   }
+  if (result.weaponAmmo) {
+    if (typeof player.setWeaponAmmo !== 'function') {
+      throw new Error('RAGE MP weapon ammo API is unavailable.');
+    }
+    player.setWeaponAmmo(mp.joaat(result.weaponAmmo.weaponName), result.weaponAmmo.ammo);
+  }
 
   character.inventory = result.inventory;
   saveAccounts();
+  if (result.fishingCooldownUntil) {
+    fishingCooldowns.set(player.id, result.fishingCooldownUntil);
+  }
   if (result.effect && result.effect.type === 'health') {
     player.health = Math.min(100, (Number(player.health) || 0) + result.effect.amount);
   } else if (result.effect && result.effect.type === 'armour') {
@@ -2074,8 +2110,7 @@ function courierJobPhoneState(player, options) {
 
   const courierApplication = courierApplications.get(player.id);
   const truckerApplication = truckerApplications.get(player.id);
-  const genericApplication = workApplications.get(player.id);
-  const application = courierApplication || truckerApplication || genericApplication;
+  const application = courierApplication || truckerApplication;
   const activeJobId = String(character.job || 'unemployed');
   const route = activeJobId === 'courier' ? courierRoutes.get(player.id) : null;
   const stop = route ? Courier.currentStop(route) : null;
@@ -2087,34 +2122,6 @@ function courierJobPhoneState(player, options) {
     : null;
   const showOffer = Boolean(options && options.showOffer && application);
   const applicationJobId = application && application.jobId;
-  const activity = JobActivities.publicState(
-    activeJobId,
-    character,
-    workRoutes.get(player.id)
-  );
-  if (activity) {
-    activity.atWorkplace = JobActivities.isAtEmployer(
-      activeJobId,
-      player.position,
-      player.dimension
-    );
-    const work = JobActivities.WORKS[activeJobId];
-    activity.atMarket = Boolean(work && work.sellPoint &&
-      player.dimension === 0 &&
-      JobActivities.isNear(player.position, work.sellPoint, JobActivities.EMPLOYER_RADIUS));
-    activity.market = work && work.sellPoint || null;
-  }
-  const applicationState = application
-    ? { jobId: application.jobId }
-    : null;
-  if (applicationState && JobActivities.employerFor(application.jobId)) {
-    applicationState.atEmployer = JobActivities.isAtEmployer(
-      application.jobId,
-      player.position,
-      player.dimension
-    );
-    applicationState.employer = JobActivities.employerFor(application.jobId);
-  }
   return {
     jobId: activeJobId,
     catalog: JobSystem.publicCatalog(character, jobXpMultiplier),
@@ -2139,7 +2146,7 @@ function courierJobPhoneState(player, options) {
         }
       ]
       : [],
-    application: applicationState,
+    application: application ? { jobId: application.jobId } : null,
     offer: showOffer && applicationJobId === 'courier'
       ? { jobId: 'courier', uniforms: Courier.publicUniforms() }
       : showOffer && applicationJobId === 'fuel-trucker'
@@ -2167,8 +2174,7 @@ function courierJobPhoneState(player, options) {
           : null,
         orders: gasStationManager.publicOpenOrders()
       }
-      : null,
-    activity
+      : null
   };
 }
 
@@ -2204,24 +2210,12 @@ function phoneStateFor(player) {
     passportShareRequest: passportRequest
       ? { requestId: passportRequest.requestId, fromName: passportRequest.fromName }
       : null,
-    playerInteractionRequest: playerInteractionRequestFor(player),
     numbers: phoneNumbersFor(starterVehicle, ownedVehicles),
     firstName: account.character.firstName,
     lastName: account.character.lastName,
     criminalRecords: criminalRecordsFor(account.character),
     militaryTicket: account.character.militaryTicket || null,
     jobs: courierJobPhoneState(player)
-  };
-}
-
-function playerInteractionRequestFor(player) {
-  const request = playerInteractionRequests.get(player.id);
-  if (!request) return null;
-  return {
-    requestId: request.requestId,
-    type: request.type,
-    fromName: request.fromName,
-    ...(request.type === 'cash' ? { amount: request.amount } : {})
   };
 }
 
@@ -2276,248 +2270,9 @@ function findNearbyPassportTargetById(player, targetId) {
   return findNearbyPassportTarget(player, target.staticId);
 }
 
-function findNearbyInteractionTargetById(player, targetId, maxDistance) {
-  if (!Number.isSafeInteger(targetId) || targetId < 0 ||
-      !Number.isFinite(maxDistance) || maxDistance <= 0 ||
-      !characterFor(player) || player.dimension !== 0) {
-    return null;
-  }
-  const target = onlinePhonePlayers().find((entry) =>
-    entry.player.id === targetId
-  );
-  if (!target || target.player === player ||
-      target.player.dimension !== player.dimension ||
-      distanceSquared(player.position, target.player.position) >
-        maxDistance * maxDistance) {
-    return null;
-  }
-  return target.player;
-}
-
 function vehiclePassportShareNotice(player, text) {
   if (openPhones.has(player.id)) phoneNotice(player, text);
   else message(player, text);
-}
-
-function clearPlayerInteractionRequest(targetId, targetNotice, senderNotice) {
-  const request = playerInteractionRequests.get(targetId);
-  if (!request) return null;
-  clearTimeout(request.timeout);
-  playerInteractionRequests.delete(targetId);
-  if (mp.players.exists(request.target)) {
-    request.target.call('ragerp:phone:player-interaction:request', [
-      JSON.stringify(null)
-    ]);
-    if (targetNotice) message(request.target, targetNotice);
-  }
-  if (senderNotice && mp.players.exists(request.sender)) {
-    message(request.sender, senderNotice);
-  }
-  return request;
-}
-
-function requestPlayerInteraction(sender, target, type, amount) {
-  if (!target || target === sender ||
-      (type !== 'identity' && type !== 'cash')) {
-    message(sender, 'Не удалось создать запрос игроку.');
-    return false;
-  }
-  if (vehiclePassportShareRequests.has(target.id) ||
-      playerInteractionRequests.has(target.id)) {
-    message(sender, 'У этого игрока уже есть ожидающий запрос.');
-    return false;
-  }
-
-  const now = Date.now();
-  const lastRequest = playerInteractionRequestCooldowns.get(sender.id) || 0;
-  if (now - lastRequest < 2000) {
-    message(sender, 'Подожди немного перед следующим запросом.');
-    return false;
-  }
-
-  const senderAccount = getAccount(sender);
-  const senderCharacter = senderAccount && senderAccount.character;
-  const targetCharacter = characterFor(target);
-  if (!senderCharacter || !targetCharacter) {
-    message(sender, 'Для взаимодействия нужны созданные персонажи.');
-    return false;
-  }
-  if (type === 'cash') {
-    const quote = PlayerInteraction.cashTransferQuote(
-      senderCharacter,
-      targetCharacter,
-      amount
-    );
-    if (quote.error) {
-      const notices = {
-        'invalid-amount': 'Укажи корректную сумму наличных.',
-        'invalid-balance': 'Не удалось проверить наличные персонажей.',
-        'insufficient-cash': 'Недостаточно наличных для передачи.',
-        'balance-limit': 'У получателя слишком много наличных для этой передачи.'
-      };
-      message(sender, notices[quote.error] || 'Не удалось проверить перевод.');
-      return false;
-    }
-  }
-
-  const targetAccount = getAccount(target);
-  const request = {
-    requestId: crypto.randomBytes(12).toString('hex'),
-    type,
-    amount: type === 'cash' ? amount : null,
-    sender,
-    target,
-    senderStaticId: ensureStaticId(senderAccount),
-    targetStaticId: ensureStaticId(targetAccount),
-    fromName: `${senderCharacter.firstName} ${senderCharacter.lastName}`,
-    targetName: `${targetCharacter.firstName} ${targetCharacter.lastName}`,
-    timeout: null
-  };
-  request.timeout = setTimeout(() => {
-    if (playerInteractionRequests.get(target.id) !== request) return;
-    clearPlayerInteractionRequest(
-      target.id,
-      'Время запроса на взаимодействие истекло.',
-      'Игрок не ответил на запрос взаимодействия.'
-    );
-  }, playerInteractionRequestTimeoutMs);
-  playerInteractionRequestCooldowns.set(sender.id, now);
-  playerInteractionRequests.set(target.id, request);
-  target.call('ragerp:phone:player-interaction:request', [
-    JSON.stringify(playerInteractionRequestFor(target))
-  ]);
-  message(sender, type === 'cash'
-    ? `Предложение передать ${formatMoney(amount)} отправлено игроку ${request.targetName}.`
-    : `Запрос удостоверения отправлен игроку ${request.targetName}.`);
-  return true;
-}
-
-function answerPlayerInteractionRequest(target, requestId, accepted) {
-  const request = playerInteractionRequests.get(target.id);
-  if (!request || request.requestId !== requestId) {
-    phoneNotice(target, 'Запрос на взаимодействие уже недействителен.');
-    return;
-  }
-  if (typeof accepted !== 'boolean') {
-    phoneNotice(target, 'Не удалось обработать ответ на запрос.');
-    return;
-  }
-  if (!accepted) {
-    clearPlayerInteractionRequest(
-      target.id,
-      null,
-      `${request.targetName} отклонил запрос взаимодействия.`
-    );
-    phoneNotice(target, 'Запрос отклонён.');
-    return;
-  }
-
-  const senderRecord = findOnlinePlayerByStaticId(request.senderStaticId);
-  const targetRecord = findOnlinePlayerByStaticId(request.targetStaticId);
-  if (!senderRecord || !targetRecord || targetRecord.player !== target ||
-      findNearbyInteractionTargetById(
-        target,
-        senderRecord.player.id,
-        playerInteractionActionRadius
-      ) !== senderRecord.player) {
-    clearPlayerInteractionRequest(
-      target.id,
-      'Игрок уже не рядом; запрос отменён.',
-      'Запрос отменён: игрок отошёл или вышел.'
-    );
-    return;
-  }
-
-  const senderAccount = getAccount(senderRecord.player);
-  const targetAccount = getAccount(target);
-  const senderCharacter = senderAccount && senderAccount.character;
-  const targetCharacter = targetAccount && targetAccount.character;
-  if (!senderCharacter || !targetCharacter) {
-    clearPlayerInteractionRequest(
-      target.id,
-      'У одного из персонажей больше нет активной сессии.',
-      'Запрос отменён: персонаж недоступен.'
-    );
-    return;
-  }
-
-  if (request.type === 'identity') {
-    clearPlayerInteractionRequest(
-      target.id,
-      null,
-      `${request.targetName} принял запрос удостоверения.`
-    );
-    target.call('ragerp:phone:identity-card', [JSON.stringify({
-      name: `${senderCharacter.firstName} ${senderCharacter.lastName}`,
-      staticId: ensureStaticId(senderAccount)
-    })]);
-    message(target, 'Игрок предъявил удостоверение.');
-    return;
-  }
-
-  const quote = PlayerInteraction.cashTransferQuote(
-    senderCharacter,
-    targetCharacter,
-    request.amount
-  );
-  if (quote.error) {
-    const notices = {
-      'invalid-amount': 'Запрос отменён: сумма указана некорректно.',
-      'invalid-balance': 'Запрос отменён: не удалось проверить наличные.',
-      'insufficient-cash': 'Запрос отменён: у отправителя недостаточно наличных.',
-      'balance-limit': 'Запрос отменён: превышен допустимый баланс получателя.'
-    };
-    clearPlayerInteractionRequest(
-      target.id,
-      notices[quote.error] || 'Перевод наличных отменён.',
-      'Перевод не выполнен: проверь баланс и попробуй снова.'
-    );
-    return;
-  }
-
-  const previousSenderCash = senderCharacter.cash;
-  const previousTargetCash = targetCharacter.cash;
-  senderCharacter.cash = quote.senderCashAfter;
-  targetCharacter.cash = quote.targetCashAfter;
-  try {
-    saveAccounts();
-  } catch (error) {
-    senderCharacter.cash = previousSenderCash;
-    targetCharacter.cash = previousTargetCash;
-    console.error('[RageRP interaction] Could not save a cash transfer:', error);
-    clearPlayerInteractionRequest(
-      target.id,
-      'Не удалось сохранить перевод; наличные возвращены.',
-      'Перевод не выполнен: не удалось сохранить данные.'
-    );
-    return;
-  }
-
-  clearPlayerInteractionRequest(target.id, null, null);
-  const amountNotice = formatMoney(request.amount);
-  updateHud(senderRecord.player);
-  updateHud(target);
-  if (openPhones.has(senderRecord.player.id)) {
-    updatePhone(senderRecord.player, {
-      cash: senderCharacter.cash,
-      notice: `Передано наличными: ${amountNotice}.`
-    });
-  }
-  if (openPhones.has(target.id)) {
-    updatePhone(target, {
-      cash: targetCharacter.cash,
-      notice: `Получено наличными: ${amountNotice}.`
-    });
-  }
-  message(senderRecord.player, `Ты передал игроку ${request.targetName} ${amountNotice}.`);
-  message(target, `Ты получил от ${request.fromName} ${amountNotice}.`);
-  Admin.recordLog(
-    'item_transfer',
-    'cash_transfer',
-    request.senderStaticId,
-    request.targetStaticId,
-    `Передано наличными: ${amountNotice}.`
-  );
 }
 
 function requestVehiclePassportShare(player, target) {
@@ -2532,9 +2287,8 @@ function requestVehiclePassportShare(player, target) {
     vehiclePassportShareNotice(player, 'Подожди немного перед следующим показом ПТС.');
     return;
   }
-  if (vehiclePassportShareRequests.has(target.id) ||
-      playerInteractionRequests.has(target.id)) {
-    vehiclePassportShareNotice(player, 'У этого игрока уже есть ожидающий запрос.');
+  if (vehiclePassportShareRequests.has(target.id)) {
+    vehiclePassportShareNotice(player, 'У этого игрока уже есть ожидающий запрос на просмотр документа.');
     return;
   }
 
@@ -2973,7 +2727,9 @@ function applyAppearance(player, appearance) {
   player.setClothes(4, appearance.clothing.legs, 0, 0);
   player.setClothes(6, appearance.clothing.shoes, 0, 0);
   player.setClothes(8, appearance.clothing.undershirt, 0, 0);
+  player.setClothes(9, 0, 0, 0);
   player.setClothes(11, appearance.clothing.top, 0, 0);
+  player.clearProp(0);
 }
 
 function publishNameTag(player) {
@@ -3024,9 +2780,7 @@ function spawnPlayer(player, character, positionOverride) {
       }
     }
   }
-  player.setClothes(9, 0, 0, 0);
 
-  player.clearProp(0);
   player.spawn(new mp.Vector3(position.x, position.y, position.z));
   player.health = Medical.REVIVE_HEALTH;
   if (character) restoreInventoryWeapons(player, ensureCharacterInventory(character));
@@ -3080,8 +2834,7 @@ function showHelp(player) {
   message(player, 'Машина: двигатель 2, замок L, радио Q; поворотники [ ] и аварийка \\. Заправка — E у АЗС.');
   message(player,
     `Администраторам: /veh <${AdminTestVehicles.getSupportedModelIds(Dealership.VEHICLES).join('|')}> — тестовый автомобиль; /fly — полёт.`);
-  message(player, 'Администраторам: /coords — показать координаты текущей точки.');
-  message(player, 'Тестовая карта: /maptest — перейти на terrain-сектор Тулы. HUD: /hudtest — проверить уведомление.');
+  message(player, 'Тестовая карта: /maptest — перейти к пилоту Тулы. HUD: /hudtest — проверить уведомление.');
 }
 
 function sendBusinessUiEvent(player, event, args) {
@@ -3368,20 +3121,6 @@ function isPoliceMember(player) {
   return Boolean(membership && membership.id === 'police');
 }
 
-function lawEnforcementFactionFor(player) {
-  const character = characterFor(player);
-  const membership = character
-    ? factionManager.membership(character, 'faction')
-    : null;
-  return membership && PlayerInteraction.isLawEnforcementFaction(membership.id)
-    ? membership
-    : null;
-}
-
-function isLawEnforcementMember(player) {
-  return Boolean(lawEnforcementFactionFor(player));
-}
-
 function factionMemberDetails(player) {
   const character = characterFor(player);
   const membership = character
@@ -3565,34 +3304,12 @@ function releasePoliceEscort(suspectStaticId, notice) {
   return escort;
 }
 
-function releasePoliceHandcuffs(targetStaticId, notice) {
-  const restraint = policeHandcuffs.get(targetStaticId);
-  if (!restraint) return null;
-  policeHandcuffs.delete(targetStaticId);
-
-  const target = findOnlinePlayerByStaticId(targetStaticId);
-  if (target) {
-    target.player.call('ragerp:police:restrained', [false]);
-    if (notice) message(target.player, notice);
-  }
-  return restraint;
-}
-
 function cleanupPoliceEscortsForPlayer(staticId) {
   releasePoliceEscort(staticId, 'Сопровождение прекращено.');
-  releasePoliceHandcuffs(staticId, 'Наручники сняты: взаимодействие прекращено.');
   Array.from(policeEscorts.entries()).forEach(([suspectStaticId, escort]) => {
     if (escort.officerStaticId === staticId ||
         escort.rosgvardiyaStaticId === staticId) {
       releasePoliceEscort(suspectStaticId, 'Сопровождение прекращено.');
-    }
-  });
-  Array.from(policeHandcuffs.entries()).forEach(([targetStaticId, restraint]) => {
-    if (restraint.officerStaticId === staticId) {
-      releasePoliceHandcuffs(
-        targetStaticId,
-        'Наручники сняты: сотрудник отключился или покинул сцену.'
-      );
     }
   });
 }
@@ -5757,6 +5474,49 @@ function handleAgencyAdminCommand(player, args) {
   }
 
   const action = String(args[0] || '').toLowerCase();
+  if (action === 'uniformroom' && args.length === 2) {
+    if (player.dimension !== 0 || !isValidPosition(player.position)) {
+      message(player, 'Раздевалку можно настроить только в обычном игровом мире.');
+      return;
+    }
+    const factionId = factionIdFromInput(args[1]);
+    if (!factionId ||
+        !FactionUniforms.SUPPORTED_FACTION_IDS.includes(factionId)) {
+      message(player, 'Укажи государственную фракцию, например army или police.');
+      return;
+    }
+    const result = agencyOperationsManager.setUniformRoom(factionId, player.position);
+    if (result.error) {
+      message(player, 'Не удалось сохранить раздевалку.');
+      return;
+    }
+    message(
+      player,
+      `Раздевалка ${agencyFactionName(factionId)} сохранена: ${formatPolicePosition(result.position)}.`
+    );
+    return;
+  }
+
+  if (action === 'uniformrooms' && args.length === 1) {
+    const rooms = FactionUniforms.SUPPORTED_FACTION_IDS
+      .map((factionId) => ({
+        factionId,
+        position: agencyOperationsManager.uniformRoom(factionId)
+      }))
+      .filter((entry) => entry.position);
+    if (!rooms.length) {
+      message(player, 'Раздевалки ведомств не настроены.');
+      return;
+    }
+    rooms.forEach(({ factionId, position }) => {
+      message(
+        player,
+        `${agencyFactionName(factionId)} (${factionId}): ${formatPolicePosition(position)}.`
+      );
+    });
+    return;
+  }
+
   if (action === 'post' && args.length >= 4) {
     if (player.dimension !== 0 || !isValidPosition(player.position)) {
       message(player, 'Пост можно настроить только в обычном игровом мире.');
@@ -5808,49 +5568,6 @@ function handleAgencyAdminCommand(player, args) {
       message(
         player,
         `${post.id}: ${agencyFactionName(post.factionId)} · ${labels[post.type]} «${post.name}» · ${formatPolicePosition(post.position)}.`
-      );
-    });
-    return;
-  }
-
-  if (action === 'uniformroom' && args.length === 2) {
-    if (player.dimension !== 0 || !isValidPosition(player.position)) {
-      message(player, 'Раздевалку можно настроить только в обычном игровом мире.');
-      return;
-    }
-    const factionId = factionIdFromInput(args[1]);
-    if (!factionId ||
-        !FactionUniforms.SUPPORTED_FACTION_IDS.includes(factionId)) {
-      message(player, 'Укажи государственную фракцию, например army или police.');
-      return;
-    }
-    const result = agencyOperationsManager.setUniformRoom(factionId, player.position);
-    if (result.error) {
-      message(player, 'Не удалось сохранить раздевалку.');
-      return;
-    }
-    message(
-      player,
-      `Раздевалка ${agencyFactionName(factionId)} сохранена: ${formatPolicePosition(result.position)}.`
-    );
-    return;
-  }
-
-  if (action === 'uniformrooms' && args.length === 1) {
-    const rooms = FactionUniforms.SUPPORTED_FACTION_IDS
-      .map((factionId) => ({
-        factionId,
-        position: agencyOperationsManager.uniformRoom(factionId)
-      }))
-      .filter((entry) => entry.position);
-    if (!rooms.length) {
-      message(player, 'Раздевалки ведомств не настроены.');
-      return;
-    }
-    rooms.forEach(({ factionId, position }) => {
-      message(
-        player,
-        `${agencyFactionName(factionId)} (${factionId}): ${formatPolicePosition(position)}.`
       );
     });
     return;
@@ -6655,96 +6372,6 @@ function openFactionPanel(player) {
   player.call('ragerp:factions:open', [JSON.stringify(state)]);
 }
 
-function handleFactionCommand(player, args) {
-  const character = requireCharacter(player);
-  if (!character) return;
-
-  const action = String(args[0] || 'open').toLowerCase();
-  if (action === 'open' || action === 'info') {
-    openFactionPanel(player);
-    return;
-  }
-
-  if (action === 'invite') {
-    const scope = factionScope(args[1]);
-    const targetStaticId = String(args[2] || '');
-    if (!scope || !targetStaticId || args.length !== 3) {
-      message(player, 'Использование: /faction invite <faction|org> <статик ID>.');
-      return;
-    }
-
-    const membership = factionEntityForCharacter(character, scope);
-    if (!membership) {
-      message(player, 'Ты не состоишь в этой фракции или организации.');
-      return;
-    }
-    const inviterStaticId = factionStaticId(player);
-    const result = factionManager.invite(scope, membership.id, inviterStaticId, targetStaticId);
-    if (!result.ok) {
-      notifyFactionPlayer(player, result.error);
-      return;
-    }
-
-    notifyFactionPlayer(player, `Приглашение в «${result.entityName}» отправлено игроку ${targetStaticId}.`);
-    notifyOnlineFactionMember(
-      targetStaticId,
-      `Тебя пригласили в «${result.entityName}». Прими приглашение в /faction или введи /faction accept ${result.invitation.id}.`
-    );
-    refreshOpenFactionPanels();
-    return;
-  }
-
-  if (action === 'accept' || action === 'decline') {
-    const invitationId = String(args[1] || '');
-    if (args.length !== 2 || !/^[a-f0-9]{24}$/i.test(invitationId)) {
-      message(player, `Использование: /faction ${action} <ID приглашения>.`);
-      return;
-    }
-    const result = action === 'accept'
-      ? factionManager.accept(invitationId, factionStaticId(player))
-      : factionManager.decline(invitationId, factionStaticId(player));
-    if (!result.ok) {
-      notifyFactionPlayer(player, result.error);
-      return;
-    }
-
-    notifyFactionPlayer(
-      player,
-      action === 'accept'
-        ? `Ты вступил в «${result.entityName}».`
-        : 'Приглашение отклонено.'
-    );
-    updateOnlineFactionMember(factionStaticId(player));
-    refreshOpenFactionPanels();
-    return;
-  }
-
-  if (action === 'uniform' && args.length === 1) {
-    handleFactionUniformCommand(player);
-    return;
-  }
-
-  if (action === 'leave') {
-    const scope = factionScope(args[1]);
-    if (!scope || args.length !== 2) {
-      message(player, 'Использование: /faction leave <faction|org>.');
-      return;
-    }
-    const result = factionManager.leave(scope, factionStaticId(player));
-    if (!result.ok) {
-      notifyFactionPlayer(player, result.error);
-      return;
-    }
-
-    notifyFactionPlayer(player, `Ты покинул «${result.entityName}».`);
-    updateOnlineFactionMember(factionStaticId(player));
-    refreshOpenFactionPanels();
-    return;
-  }
-
-  message(player, 'Команды: /faction, /faction invite, /faction accept|decline, /faction leave, /faction uniform.');
-}
-
 function currentFactionUniformTime(character) {
   const value = character.factionSalaryUniformTimeMs;
   if (value === undefined) return 0;
@@ -6930,6 +6557,95 @@ function handleFactionUniformCommand(player) {
     now
   );
   message(player, 'Форма выдана. Зарплатное время начисляется, пока ты онлайн и в форме.');
+}
+
+function handleFactionCommand(player, args) {
+  const character = requireCharacter(player);
+  if (!character) return;
+
+  const action = String(args[0] || 'open').toLowerCase();
+  if (action === 'uniform' && args.length === 1) {
+    handleFactionUniformCommand(player);
+    return;
+  }
+  if (action === 'open' || action === 'info') {
+    openFactionPanel(player);
+    return;
+  }
+
+  if (action === 'invite') {
+    const scope = factionScope(args[1]);
+    const targetStaticId = String(args[2] || '');
+    if (!scope || !targetStaticId || args.length !== 3) {
+      message(player, 'Использование: /faction invite <faction|org> <статик ID>.');
+      return;
+    }
+
+    const membership = factionEntityForCharacter(character, scope);
+    if (!membership) {
+      message(player, 'Ты не состоишь в этой фракции или организации.');
+      return;
+    }
+    const inviterStaticId = factionStaticId(player);
+    const result = factionManager.invite(scope, membership.id, inviterStaticId, targetStaticId);
+    if (!result.ok) {
+      notifyFactionPlayer(player, result.error);
+      return;
+    }
+
+    notifyFactionPlayer(player, `Приглашение в «${result.entityName}» отправлено игроку ${targetStaticId}.`);
+    notifyOnlineFactionMember(
+      targetStaticId,
+      `Тебя пригласили в «${result.entityName}». Прими приглашение в /faction или введи /faction accept ${result.invitation.id}.`
+    );
+    refreshOpenFactionPanels();
+    return;
+  }
+
+  if (action === 'accept' || action === 'decline') {
+    const invitationId = String(args[1] || '');
+    if (args.length !== 2 || !/^[a-f0-9]{24}$/i.test(invitationId)) {
+      message(player, `Использование: /faction ${action} <ID приглашения>.`);
+      return;
+    }
+    const result = action === 'accept'
+      ? factionManager.accept(invitationId, factionStaticId(player))
+      : factionManager.decline(invitationId, factionStaticId(player));
+    if (!result.ok) {
+      notifyFactionPlayer(player, result.error);
+      return;
+    }
+
+    notifyFactionPlayer(
+      player,
+      action === 'accept'
+        ? `Ты вступил в «${result.entityName}».`
+        : 'Приглашение отклонено.'
+    );
+    updateOnlineFactionMember(factionStaticId(player));
+    refreshOpenFactionPanels();
+    return;
+  }
+
+  if (action === 'leave') {
+    const scope = factionScope(args[1]);
+    if (!scope || args.length !== 2) {
+      message(player, 'Использование: /faction leave <faction|org>.');
+      return;
+    }
+    const result = factionManager.leave(scope, factionStaticId(player));
+    if (!result.ok) {
+      notifyFactionPlayer(player, result.error);
+      return;
+    }
+
+    notifyFactionPlayer(player, `Ты покинул «${result.entityName}».`);
+    updateOnlineFactionMember(factionStaticId(player));
+    refreshOpenFactionPanels();
+    return;
+  }
+
+  message(player, 'Команды: /faction, /faction invite, /faction accept|decline, /faction leave, /faction uniform.');
 }
 
 function handleFactionAdminCommand(player, args) {
@@ -7306,7 +7022,6 @@ function openAdminMenu(player) {
   player.call('ragerp:admin:open', [JSON.stringify({
     staticId,
     categories: Admin.LOG_CATEGORIES,
-    commandHelp: AdminCommands.COMMAND_HELP,
     players: adminPlayerSnapshot(),
     logs: Admin.getLogs(null, '', 100),
     vehicleCatalog: AdminTestVehicles.getVehicleCatalog(Dealership.VEHICLES),
@@ -7576,16 +7291,16 @@ function applyCourierUniform(player, character, uniformId) {
 
 function fuelTruckerVehicleSpawnPosition() {
   const offsets = [
-    { x: 0, y: 0 },
-    { x: 0, y: 9 },
-    { x: 0, y: 18 },
-    { x: 0, y: 27 }
+    { x: 7, y: 1 },
+    { x: 7, y: 10 },
+    { x: 7, y: 19 },
+    { x: 7, y: 28 }
   ];
   for (const offset of offsets) {
     const position = {
-      x: GasStations.DEPOT.vehicleSpawnPosition.x + offset.x,
-      y: GasStations.DEPOT.vehicleSpawnPosition.y + offset.y,
-      z: GasStations.DEPOT.vehicleSpawnPosition.z
+      x: GasStations.DEPOT.position.x + offset.x,
+      y: GasStations.DEPOT.position.y + offset.y,
+      z: GasStations.DEPOT.position.z
     };
     const trailerPosition = fuelTruckerTrailerSpawnPosition(
       position,
@@ -7775,447 +7490,6 @@ function startFuelTruckerOrder(player, orderId) {
   return true;
 }
 
-function workActivityErrorMessage(error) {
-  const messages = {
-    'no-active-route': 'Сначала начни рабочий маршрут.',
-    'route-expired': 'Срок маршрута истёк. Начни новый маршрут у работодателя.',
-    'invalid-dimension': 'Работа доступна только в городе.',
-    'enter-vehicle': 'Для этого задания нужно находиться в выданной служебной машине.',
-    'exit-vehicle': 'Выйди из автомобиля, чтобы выполнить это действие.',
-    'too-far': 'Подойди к текущей рабочей метке.',
-    'too-soon': 'Подожди перед следующим рабочим действием.',
-    'outside-zone': 'В этой зоне нельзя выполнять выбранную работу.',
-    'not-underwater': 'Для поиска тайника нужно погрузиться под воду.',
-    'need-detector': 'Сначала купи металлоискатель у работодателя.',
-    'need-bait': 'Закончилась наживка. Купи её у работодателя.',
-    'need-rod': 'Сначала купи удочку у работодателя.',
-    'need-diving-suit': 'Для погружения нужен комплект дайвера.',
-    'inventory-limit': 'Склад профессии заполнен. Сдай собранное.',
-    'not-at-market': 'Сдать находки можно только у приёмщика.',
-    'nothing-to-sell': 'У тебя нет находок для сдачи.',
-    'invalid-sale': 'Не удалось рассчитать стоимость находок.',
-    'not-at-shop': 'Покупки доступны только у работодателя.',
-    'invalid-item': 'Такого товара нет в ассортименте.',
-    'level-required': 'Для этой покупки нужен более высокий уровень.',
-    'insufficient-cash': 'Недостаточно наличных для покупки.',
-    'already-owned': 'Этот инструмент уже куплен.',
-    'not-at-workbench': 'Рецепт можно изготовить только у рабочего стола.',
-    'missing-ingredients': 'Не хватает ингредиентов для рецепта.',
-    'not-at-stall': 'Продажа доступна только у торгового фургона.',
-    'out-of-stock': 'Порции закончились. Пополни запас.',
-    'invalid-balance': 'Не удалось проверить баланс. Действие отменено.',
-    'invalid-state': 'Рабочее действие недоступно в текущем состоянии.',
-    'invalid-time': 'Не удалось проверить время действия.'
-  };
-  return messages[error] || 'Рабочее действие не выполнено.';
-}
-
-function persistJobActivity(player, character, outcome, actionName) {
-  const previousCash = character.cash;
-  const previousProgress = JobSystem.snapshotProgress(character);
-  const hadJobData = Object.prototype.hasOwnProperty.call(character, 'jobData');
-  const previousJobData = hadJobData
-    ? JSON.parse(JSON.stringify(character.jobData))
-    : null;
-
-  if (Object.prototype.hasOwnProperty.call(outcome, 'cashAfter')) {
-    if (!Number.isSafeInteger(outcome.cashAfter) || outcome.cashAfter < 0) {
-      phoneNotice(player, 'Не удалось проверить баланс. Рабочее действие отменено.');
-      return false;
-    }
-    character.cash = outcome.cashAfter;
-  }
-  if (outcome.data) {
-    JobActivities.storeJobData(character, character.job, outcome.data);
-  }
-  const experience = outcome.awardExperience === false
-    ? null
-    : JobSystem.awardExperience(character, character.job, jobXpMultiplier);
-  if (experience && experience.error) {
-    character.cash = previousCash;
-    JobSystem.restoreProgress(character, previousProgress);
-    if (hadJobData) character.jobData = previousJobData;
-    else delete character.jobData;
-    phoneNotice(player, 'Не удалось начислить опыт. Рабочее действие отменено.');
-    return false;
-  }
-
-  try {
-    saveAccounts();
-  } catch (error) {
-    character.cash = previousCash;
-    JobSystem.restoreProgress(character, previousProgress);
-    if (hadJobData) character.jobData = previousJobData;
-    else delete character.jobData;
-    try {
-      saveAccounts();
-    } catch (rollbackError) {
-      console.error(`[RageRP work] Could not roll back ${actionName}:`, rollbackError);
-    }
-    console.error(`[RageRP work] Could not save ${actionName}:`, error);
-    phoneNotice(player, 'Рабочее действие отменено: не удалось сохранить данные.');
-    return false;
-  }
-
-  updateHud(player);
-  updatePhone(player, { jobs: courierJobPhoneState(player) });
-  return true;
-}
-
-function destroyWorkVehicle(playerId) {
-  const vehicle = workVehicles.get(playerId);
-  workVehicles.delete(playerId);
-  if (vehicle && mp.vehicles.exists(vehicle)) vehicle.destroy();
-}
-
-function workVehicleSpawnPosition(jobId) {
-  const employer = JobActivities.employerFor(jobId);
-  if (!employer) return null;
-  const offsets = [
-    { x: 0, y: 8 },
-    { x: 8, y: 0 },
-    { x: -8, y: 0 },
-    { x: 0, y: -8 },
-    { x: 8, y: 8 },
-    { x: -8, y: 8 }
-  ];
-  for (const offset of offsets) {
-    const position = {
-      x: employer.x + offset.x,
-      y: employer.y + offset.y,
-      z: employer.z
-    };
-    let occupied = false;
-    mp.vehicles.forEach((vehicle) => {
-      if (vehicle.dimension === 0 &&
-          distanceSquared(vehicle.position, position) < 64) {
-        occupied = true;
-      }
-    });
-    if (!occupied) return position;
-  }
-  return null;
-}
-
-function issueWorkVehicle(player, jobId, level) {
-  const currentVehicle = workVehicles.get(player.id);
-  if (player.vehicle) {
-    if (currentVehicle && player.vehicle === currentVehicle &&
-        mp.vehicles.exists(currentVehicle)) return currentVehicle;
-    phoneNotice(player, 'Выйди из личного транспорта, чтобы получить рабочую машину.');
-    return null;
-  }
-  if (typeof player.putIntoVehicle !== 'function') {
-    phoneNotice(player, 'Сервер не поддерживает выдачу служебного транспорта.');
-    return null;
-  }
-
-  if (currentVehicle && mp.vehicles.exists(currentVehicle) &&
-      currentVehicle.dimension === 0 &&
-      distanceSquared(currentVehicle.position, player.position) <= 14 * 14) {
-    try {
-      player.putIntoVehicle(currentVehicle, -1);
-      return currentVehicle;
-    } catch (error) {
-      console.error('[RageRP work] Could not return the issued work vehicle:', error);
-      phoneNotice(player, 'Не удалось посадить тебя в рабочий транспорт.');
-      return null;
-    }
-  }
-  if (currentVehicle) destroyWorkVehicle(player.id);
-
-  const model = JobActivities.vehicleModelFor(jobId, level);
-  if (!model) {
-    phoneNotice(player, 'Для этой работы не настроена служебная машина.');
-    return null;
-  }
-  const position = workVehicleSpawnPosition(jobId);
-  if (!position) {
-    phoneNotice(player, 'У работодателя нет свободного места для служебной машины.');
-    return null;
-  }
-
-  const account = getAccount(player);
-  const staticId = ensureStaticId(account).replace(/-/g, '');
-  let vehicle;
-  try {
-    vehicle = mp.vehicles.new(
-      mp.joaat(model),
-      new mp.Vector3(position.x, position.y, position.z),
-      {
-        heading: 0,
-        dimension: 0,
-        numberPlate: `WR${staticId}`,
-        locked: false,
-        engine: true
-      }
-    );
-    if (!vehicle) throw new Error('RAGE:MP could not create the work vehicle.');
-    player.putIntoVehicle(vehicle, -1);
-  } catch (error) {
-    if (vehicle && mp.vehicles.exists(vehicle)) vehicle.destroy();
-    console.error(`[RageRP work] Could not issue ${model} to player:`, error);
-    phoneNotice(player, 'Не удалось выдать служебный транспорт. Попробуй ещё раз.');
-    return null;
-  }
-
-  workVehicles.set(player.id, vehicle);
-  return vehicle;
-}
-
-function startWorkRoute(player, character) {
-  const jobId = character.job;
-  if (!JobActivities.WORKS[jobId] ||
-      JobActivities.WORKS[jobId].mode !== 'route') return false;
-  if (player.dimension !== 0 || !JobActivities.isAtEmployer(
-    jobId,
-    player.position,
-    player.dimension
-  )) {
-    phoneNotice(player, 'Начать маршрут можно только у работодателя в городе.');
-    return false;
-  }
-  const activeRoute = workRoutes.get(player.id);
-  if (activeRoute) {
-    if (Date.now() - activeRoute.startedAt > JobActivities.ROUTE_TIMEOUT_MS) {
-      workRoutes.delete(player.id);
-      phoneNotice(player, 'Предыдущий маршрут истёк. Начинаю новый.');
-    } else {
-      phoneNotice(player, 'У тебя уже есть активный маршрут.');
-      return false;
-    }
-  }
-  const profile = JobSystem.progressFor(character, jobId);
-  if (JobActivities.WORKS[jobId].requiresVehicle &&
-      !issueWorkVehicle(player, jobId, profile.level)) return false;
-  const route = JobActivities.createRoute(jobId, player.position, Date.now(), profile.level);
-  workRoutes.set(player.id, route);
-  const stop = JobActivities.currentStop(route);
-  if (stop) {
-    player.call('ragerp:phone:waypoint', [JSON.stringify({
-      x: stop.position.x,
-      y: stop.position.y
-    })]);
-  }
-  updatePhone(player, { jobs: courierJobPhoneState(player) });
-  phoneNotice(player, `Рабочий маршрут начат: ${route.stopIds.length} точек. Следуй по GPS.`);
-  closePhoneForJob(player);
-  return true;
-}
-
-function handleJobActivityAction(player, action, data) {
-  if (!action.startsWith('job-work-')) return false;
-  const character = characterFor(player);
-  if (!character || !JobActivities.WORKS[character.job]) {
-    phoneNotice(player, 'Для этого действия нужно быть устроенным на соответствующую работу.');
-    return true;
-  }
-
-  const jobId = character.job;
-  const now = Date.now();
-  const previousActionAt = workActionCooldowns.get(player.id) || 0;
-  if (now - previousActionAt < 400) return true;
-  workActionCooldowns.set(player.id, now);
-
-  if (action === 'job-work-waypoint') {
-    const zones = JobActivities.WORKS[jobId].zones || [];
-    const zoneIndex = Number(data.zoneIndex);
-    if (!Number.isInteger(zoneIndex) || zoneIndex < 0 || zoneIndex >= zones.length) {
-      phoneNotice(player, 'Выбери рабочую зону из списка.');
-      return true;
-    }
-    player.call('ragerp:phone:waypoint', [JSON.stringify({
-      x: zones[zoneIndex].x,
-      y: zones[zoneIndex].y
-    })]);
-    return true;
-  }
-
-  if (action === 'job-work-market') {
-    const market = JobActivities.WORKS[jobId].sellPoint;
-    if (!market) {
-      phoneNotice(player, 'У этой профессии нет отдельного пункта приёма.');
-      return true;
-    }
-    player.call('ragerp:phone:waypoint', [JSON.stringify({
-      x: market.x,
-      y: market.y
-    })]);
-    return true;
-  }
-
-  if (action === 'job-work-start') {
-    startWorkRoute(player, character);
-    return true;
-  }
-
-  if (action === 'job-work-step') {
-    const route = workRoutes.get(player.id);
-    const workVehicle = workVehicles.get(player.id);
-    const inRequiredVehicle = JobActivities.WORKS[jobId].requiresVehicle
-      ? Boolean(workVehicle && mp.vehicles.exists(workVehicle) &&
-        player.vehicle === workVehicle)
-      : Boolean(player.vehicle);
-    const quote = JobActivities.routeQuote(route, {
-      position: player.position,
-      dimension: player.dimension,
-      inVehicle: inRequiredVehicle,
-      cash: character.cash
-    }, now, JobSystem.progressFor(character, jobId).level);
-    if (quote.error) {
-      if (quote.error === 'route-expired') {
-        workRoutes.delete(player.id);
-        player.call('ragerp:jobs:clear-waypoint');
-      }
-      phoneNotice(player, workActivityErrorMessage(quote.error));
-      updatePhone(player, { jobs: courierJobPhoneState(player) });
-      return true;
-    }
-    if (!persistJobActivity(player, character, {
-      cashAfter: quote.cashAfter
-    }, `${jobId} route task`)) return true;
-    const completed = JobActivities.advanceRoute(route, now);
-    if (completed) {
-      workRoutes.delete(player.id);
-      player.call('ragerp:jobs:clear-waypoint');
-      phoneNotice(player, `Маршрут завершён. Начислено ${formatMoney(quote.reward)} ₽ и ${JobSystem.XP_PER_TASK * jobXpMultiplier} XP.`);
-    } else {
-      const nextStop = JobActivities.currentStop(route);
-      if (nextStop) {
-        player.call('ragerp:phone:waypoint', [JSON.stringify({
-          x: nextStop.position.x,
-          y: nextStop.position.y
-        })]);
-      }
-      phoneNotice(player, `Задание выполнено: ${quote.stopName}. Получено ${formatMoney(quote.reward)} ₽.`);
-    }
-    updatePhone(player, { jobs: courierJobPhoneState(player) });
-    return true;
-  }
-
-  if (action === 'job-work-collect') {
-    const result = JobActivities.collect(jobId, character, {
-      position: player.position,
-      dimension: player.dimension,
-      inVehicle: Boolean(player.vehicle)
-    }, now);
-    if (result.error) {
-      phoneNotice(player, workActivityErrorMessage(result.error));
-      return true;
-    }
-    if (!persistJobActivity(player, character, { data: result.data }, `${jobId} collection`)) {
-      return true;
-    }
-    phoneNotice(player, `Найдено: ${result.itemName} ×${result.quantity}.`);
-    return true;
-  }
-
-  if (action === 'job-work-sell') {
-    const result = JobActivities.sellAll(
-      jobId,
-      character,
-      player.position,
-      player.dimension
-    );
-    if (result.error) {
-      phoneNotice(player, workActivityErrorMessage(result.error));
-      return true;
-    }
-    const cashAfter = Number(character.cash) + result.total;
-    if (!persistJobActivity(player, character, {
-      data: result.data,
-      cashAfter
-    }, `${jobId} sale`)) return true;
-    phoneNotice(player, `Сдано ${result.quantity} шт. Получено ${formatMoney(result.total)} ₽.`);
-    return true;
-  }
-
-  if (action === 'job-work-buy') {
-    const itemId = typeof data.itemId === 'string' && data.itemId.length <= 32
-      ? data.itemId
-      : '';
-    const result = JobActivities.purchaseGear(
-      jobId,
-      character,
-      itemId,
-      player.position,
-      player.dimension,
-      JobSystem.progressFor(character, jobId).level
-    );
-    if (result.error) {
-      phoneNotice(player, workActivityErrorMessage(result.error));
-      return true;
-    }
-    if (!persistJobActivity(player, character, {
-      data: result.data,
-      cashAfter: result.cashAfter,
-      awardExperience: false
-    }, `${jobId} equipment purchase`)) return true;
-    phoneNotice(player, `Куплено: ${result.itemName}.`);
-    return true;
-  }
-
-  if (action === 'job-work-craft') {
-    const result = JobActivities.craftMushroomExtract(
-      character,
-      player.position,
-      player.dimension
-    );
-    if (result.error) {
-      phoneNotice(player, workActivityErrorMessage(result.error));
-      return true;
-    }
-    if (!persistJobActivity(player, character, { data: result.data }, 'mushroom crafting')) {
-      return true;
-    }
-    phoneNotice(player, `Изготовлено: ${result.itemName}.`);
-    return true;
-  }
-
-  if (action === 'job-work-stock') {
-    const result = JobActivities.buyIngredients(
-      jobId,
-      character,
-      player.position,
-      player.dimension
-    );
-    if (result.error) {
-      phoneNotice(player, workActivityErrorMessage(result.error));
-      return true;
-    }
-    if (!persistJobActivity(player, character, {
-      data: result.data,
-      cashAfter: result.cashAfter,
-      awardExperience: false
-    }, 'shawarma ingredients purchase')) return true;
-    phoneNotice(player, `Запас пополнен: ${result.quantity} порций.`);
-    return true;
-  }
-
-  if (action === 'job-work-serve') {
-    const result = JobActivities.sellServing(
-      jobId,
-      character,
-      player.position,
-      player.dimension,
-      now
-    );
-    if (result.error) {
-      phoneNotice(player, workActivityErrorMessage(result.error));
-      return true;
-    }
-    if (!persistJobActivity(player, character, {
-      data: result.data,
-      cashAfter: result.cashAfter
-    }, 'shawarma sale')) return true;
-    phoneNotice(player, `Порция продана. Получено ${formatMoney(result.reward)} ₽.`);
-    return true;
-  }
-
-  phoneNotice(player, 'Неизвестное рабочее действие.');
-  return true;
-}
-
 function handleCourierJobAction(player, action, data) {
   const account = getAccount(player);
   const character = account && account.character;
@@ -8225,9 +7499,7 @@ function handleCourierJobAction(player, action, data) {
     const selectedJob = JobSystem.JOB_CATALOG.find((job) =>
       job.id === data.jobId && job.available
     );
-    const genericWorkplace = selectedJob && JobActivities.employerFor(data.jobId);
-    if (!selectedJob || (!['courier', 'fuel-trucker'].includes(data.jobId) &&
-        !genericWorkplace)) {
+    if (!selectedJob || !['courier', 'fuel-trucker'].includes(data.jobId)) {
       phoneNotice(player, 'Эта вакансия пока недоступна.');
       return true;
     }
@@ -8235,26 +7507,8 @@ function handleCourierJobAction(player, action, data) {
       phoneNotice(player, 'Сначала нужно завершить текущее трудоустройство.');
       return true;
     }
-    if (courierApplications.has(player.id) || truckerApplications.has(player.id) ||
-        workApplications.has(player.id)) {
+    if (courierApplications.has(player.id) || truckerApplications.has(player.id)) {
       phoneNotice(player, 'У тебя уже есть активный отклик на работу.');
-      return true;
-    }
-    if (genericWorkplace) {
-      workApplications.set(player.id, {
-        jobId: data.jobId,
-        createdAt: Date.now()
-      });
-      player.call('ragerp:phone:waypoint', [JSON.stringify({
-        x: genericWorkplace.x,
-        y: genericWorkplace.y
-      })]);
-      updatePhone(player, { jobs: courierJobPhoneState(player) });
-      phoneNotice(player, `Отклик принят. GPS отмечает работодателя «${selectedJob.title}».`);
-      message(player, `Отклик принят. GPS отмечает работодателя «${selectedJob.title}».`);
-      if (!JobActivities.isAtEmployer(data.jobId, player.position, player.dimension)) {
-        closePhoneForJob(player);
-      }
       return true;
     }
     const applicationMap = data.jobId === 'courier'
@@ -8287,8 +7541,7 @@ function handleCourierJobAction(player, action, data) {
   if (action === 'job-cancel-application') {
     const cancelledCourier = courierApplications.delete(player.id);
     const cancelledTrucker = truckerApplications.delete(player.id);
-    const cancelledWork = workApplications.delete(player.id);
-    if (!cancelledCourier && !cancelledTrucker && !cancelledWork) {
+    if (!cancelledCourier && !cancelledTrucker) {
       phoneNotice(player, 'Активного отклика нет.');
       return true;
     }
@@ -8307,34 +7560,8 @@ function handleCourierJobAction(player, action, data) {
     const jobId = typeof data.jobId === 'string'
       ? data.jobId
       : application && application.jobId;
-    if (JobActivities.employerFor(jobId)) {
-      const workApplication = workApplications.get(player.id);
-      if (character.job !== 'unemployed' || !workApplication ||
-          workApplication.jobId !== jobId ||
-          !JobActivities.isAtEmployer(jobId, player.position, player.dimension)) {
-        phoneNotice(player, 'Трудоустройство недоступно: проверь отклик и подойди к работодателю.');
-        return true;
-      }
-      const previousJob = character.job;
-      character.job = jobId;
-      try {
-        saveAccounts();
-      } catch (error) {
-        character.job = previousJob;
-        console.error(`[RageRP work] Could not save employment for ${jobId}:`, error);
-        phoneNotice(player, 'Не удалось сохранить трудоустройство. Попробуй ещё раз.');
-        return true;
-      }
-      workApplications.delete(player.id);
-      player.call('ragerp:jobs:clear-waypoint');
-      phoneNotice(player, `Ты устроился на работу «${JobSystem.JOB_CATALOG.find((job) => job.id === jobId).title}».`);
-      updateHud(player);
-      updatePhone(player, { jobs: courierJobPhoneState(player) });
-      if (JobActivities.WORKS[jobId].mode === 'route') {
-        startWorkRoute(player, character);
-      } else {
-        closePhoneForJob(player);
-      }
+    if (factionUniformTimeTracker.session(player.id)) {
+      phoneNotice(player, 'Сними форму фракции в раздевалке перед трудоустройством.');
       return true;
     }
     if (jobId === 'fuel-trucker') {
@@ -8388,10 +7615,6 @@ function handleCourierJobAction(player, action, data) {
       try {
         applyAppearance(player, character.appearance);
       } catch (restoreError) {
-    if (factionUniformTimeTracker.session(player.id)) {
-      phoneNotice(player, 'Сними форму фракции в раздевалке перед трудоустройством.');
-      return true;
-    }
         console.error('[RageRP courier] Could not restore appearance after uniform failure:', restoreError);
       }
       phoneNotice(player, 'Не удалось применить форму. Трудоустройство не оформлено.');
@@ -8427,49 +7650,6 @@ function handleCourierJobAction(player, action, data) {
   }
 
   if (action === 'job-resign') {
-    if (JobActivities.employerFor(character.job)) {
-      if (!JobActivities.isAtEmployer(
-        character.job,
-        player.position,
-        player.dimension
-      )) {
-        phoneNotice(player, 'Уволиться можно только у работодателя.');
-        return true;
-      }
-      const activeRoute = workRoutes.get(player.id);
-      if (activeRoute &&
-          Date.now() - activeRoute.startedAt > JobActivities.ROUTE_TIMEOUT_MS) {
-        workRoutes.delete(player.id);
-      }
-      if (workRoutes.has(player.id)) {
-        phoneNotice(player, 'Сначала заверши активный маршрут.');
-        return true;
-      }
-      const assignedVehicle = workVehicles.get(player.id);
-      if (assignedVehicle && player.vehicle === assignedVehicle) {
-        phoneNotice(player, 'Выйди из служебной машины перед увольнением.');
-        return true;
-      }
-      const previousJob = character.job;
-      character.job = 'unemployed';
-      try {
-        saveAccounts();
-      } catch (error) {
-        character.job = previousJob;
-        console.error('[RageRP work] Could not save resignation:', error);
-        phoneNotice(player, 'Не удалось сохранить увольнение. Трудоустройство не изменено.');
-        return true;
-      }
-      workApplications.delete(player.id);
-      workRoutes.delete(player.id);
-      destroyWorkVehicle(player.id);
-      player.call('ragerp:jobs:clear-waypoint');
-      phoneNotice(player, 'Ты уволился. Прогресс и предметы профессии сохранены.');
-      updateHud(player);
-      updatePhone(player, { jobs: courierJobPhoneState(player) });
-      closePhoneForJob(player);
-      return true;
-    }
     if (character.job === 'fuel-trucker') {
       if (!isAtFuelTruckerDepot(player)) {
         phoneNotice(player, 'Уволиться можно только на базе дальнобойщиков.');
@@ -8780,27 +7960,8 @@ function handleCommand(player, command) {
     Admin.recordLog('admin_online', enabled ? 'fly_on' : 'fly_off', staticId, null,
       enabled ? 'Администратор включил режим fly.' : 'Администратор выключил режим fly.');
     message(player, enabled
-      ? 'Режим fly включён. Мышь — осмотр, WASD — движение, Space/Ctrl — вверх/вниз, Shift — ускорение.'
+      ? 'Режим fly включён. WASD — движение, Space/Ctrl — вверх/вниз, Shift — ускорение.'
       : 'Режим fly выключен.');
-    return;
-  }
-
-  if (name === 'coords') {
-    if (!requireCharacter(player)) return;
-    if (!adminIsAuthorized(player)) {
-      message(player, 'Доступ к команде /coords запрещён.');
-      return;
-    }
-    if (player.dimension !== 0) {
-      message(player, 'Координаты можно снять только в обычном игровом мире.');
-      return;
-    }
-    const position = AdminCommands.formatPosition(player.position);
-    if (!position) {
-      message(player, 'Не удалось определить текущие координаты.');
-      return;
-    }
-    message(player, `Текущая позиция: ${position}.`);
     return;
   }
 
@@ -8835,7 +7996,7 @@ function handleCommand(player, command) {
     if (!requireCharacter(player)) return;
     player.dimension = 0;
     player.position = new mp.Vector3(mapTestPoint.x, mapTestPoint.y, mapTestPoint.z);
-    message(player, 'Перемещение на тестовый terrain-сектор Тулы.');
+    message(player, 'Перемещение к тестовому greybox-пилоту Тулы.');
     return;
   }
 
@@ -8863,7 +8024,7 @@ function handleCommand(player, command) {
     if (!/^\d{3}-\d{3}$/.test(targetStaticId) ||
         !Inventory.ITEM_DEFINITIONS[itemId] ||
         !Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
-      message(player, 'Использование: /inventorygive <статик ID> <medkit|adrenaline|armor_vest|pistol|carbine|lockpick> <1–100>.');
+      message(player, 'Использование: /inventorygive <статик ID> <ID предмета из каталога> <1–100>.');
       return;
     }
 
@@ -9367,6 +8528,10 @@ mp.events.add('ragerp:client:ui-ready', (player) => {
     position: GasStations.DEPOT.employmentPosition,
     radius: GasStations.DEPOT.radius
   })]);
+  player.call('ragerp:fishing:location', [JSON.stringify({
+    position: Fishing.SPOT.position,
+    radius: Fishing.SPOT.radius
+  })]);
   player.call('ragerp:dealership:location', [JSON.stringify({
     position: Dealership.DEALERSHIP_POSITION,
     radius: Dealership.INTERACTION_RADIUS
@@ -9386,8 +8551,7 @@ mp.events.add('ragerp:client:ui-ready', (player) => {
   sendMchsIncidentState(player);
   const staticId = ensureStaticId(account);
   player.call('ragerp:police:restrained', [
-    Boolean(account.character.policeCustody || policeEscorts.has(staticId) ||
-      policeHandcuffs.has(staticId))
+    Boolean(account.character.policeCustody || policeEscorts.has(staticId))
   ]);
   player.call('ragerp:hud:show', [JSON.stringify(hudStateFor(player))]);
   if (account.character.job === 'courier') {
@@ -9779,6 +8943,7 @@ mp.events.add('ragerp:factions:action', (player, action, payload) => {
         player,
         `Ранг игрока ${targetStaticId} изменён на «${result.rankName}».`
       );
+      updateOnlineFactionMember(targetStaticId);
       notifyOnlineFactionMember(
         targetStaticId,
         `Твой ранг в «${result.entityName}» изменён: ${result.rankName}.`
@@ -9834,7 +8999,6 @@ mp.events.add('ragerp:mchs:interact', (player, incidentId) => {
 mp.events.add('ragerp:home:interact', (player) => {
   handleHousingInteraction(player);
 });
-      updateOnlineFactionMember(targetStaticId);
 
 mp.events.add('ragerp:business:request-open', (player) => {
   openBusinessPanel(player);
@@ -10499,220 +9663,6 @@ mp.events.add('ragerp:vehicle-passport:share-to', (player, targetId) => {
   requestVehiclePassportShare(player, target);
 });
 
-mp.events.add('ragerp:player-interaction:identity-request', (player, targetId) => {
-  if (openPhones.has(player.id) || openInventories.has(player.id) ||
-      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
-      openBusinesses.has(player.id) || hudNotifications.has(player.id)) return;
-  const target = findNearbyInteractionTargetById(
-    player,
-    targetId,
-    playerInteractionActionRadius
-  );
-  if (!target) {
-    message(player, 'Игрок должен находиться рядом, не дальше 3 метров.');
-    return;
-  }
-  requestPlayerInteraction(player, target, 'identity', null);
-});
-
-mp.events.add('ragerp:player-interaction:cash-request', (player, targetId, amountValue) => {
-  if (openPhones.has(player.id) || openInventories.has(player.id) ||
-      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
-      openBusinesses.has(player.id) || hudNotifications.has(player.id)) return;
-  const target = findNearbyInteractionTargetById(
-    player,
-    targetId,
-    playerInteractionActionRadius
-  );
-  if (!target) {
-    message(player, 'Игрок должен находиться рядом, не дальше 3 метров.');
-    return;
-  }
-  const amount = amountValue;
-  if (!Number.isSafeInteger(amount) || amount < 1) {
-    message(player, 'Укажи корректную сумму наличных.');
-    return;
-  }
-  requestPlayerInteraction(player, target, 'cash', amount);
-});
-
-mp.events.add('ragerp:player-interaction:faction-invite', (player, targetId, scopeValue) => {
-  if (openPhones.has(player.id) || openInventories.has(player.id) ||
-      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
-      openBusinesses.has(player.id) || hudNotifications.has(player.id)) return;
-  const scope = factionScope(scopeValue);
-  const target = findNearbyInteractionTargetById(
-    player,
-    targetId,
-    playerInteractionActionRadius
-  );
-  if (!scope || !target) {
-    message(player, 'Выбери корректный тип приглашения и игрока рядом.');
-    return;
-  }
-
-  const membership = factionEntityForCharacter(characterFor(player), scope);
-  if (!membership) {
-    message(player, scope === 'faction'
-      ? 'Ты не состоишь во фракции.'
-      : 'Ты не состоишь в организации.');
-    return;
-  }
-  const now = Date.now();
-  const lastAction = factionActionCooldowns.get(player.id) || 0;
-  if (now - lastAction < 200) {
-    message(player, 'Подожди немного перед следующим приглашением.');
-    return;
-  }
-  factionActionCooldowns.set(player.id, now);
-
-  const inviterStaticId = factionStaticId(player);
-  const targetStaticId = factionStaticId(target);
-  const result = factionManager.invite(
-    scope,
-    membership.id,
-    inviterStaticId,
-    targetStaticId
-  );
-  if (!result.ok) {
-    notifyFactionPlayer(player, result.error);
-    return;
-  }
-  const targetCharacter = characterFor(target);
-  const targetName = `${targetCharacter.firstName} ${targetCharacter.lastName}`;
-  notifyFactionPlayer(
-    player,
-    `Приглашение в «${result.entityName}» отправлено игроку ${targetName}.`
-  );
-  notifyOnlineFactionMember(
-    targetStaticId,
-    `Тебя пригласили в «${result.entityName}». Прими приглашение в /faction или введи /faction accept ${result.invitation.id}.`
-  );
-  refreshOpenFactionPanels();
-});
-
-function handlePlayerPoliceInteraction(player, action, targetId) {
-  const faction = lawEnforcementFactionFor(player);
-  if (!faction) {
-    message(player, 'Действие доступно только правоохранительным ведомствам.');
-    return;
-  }
-  if (action === 'detain') {
-    if (!isPoliceMember(player)) {
-      message(player, 'Сопровождение и оформление ареста доступны сотрудникам УВД.');
-      return;
-    }
-    const target = findNearbyInteractionTargetById(player, targetId, 4);
-    if (!target) {
-      message(player, 'Подойди к игроку на расстояние до 4 метров.');
-      return;
-    }
-    const suspectStaticId = factionStaticId(target);
-    handlePoliceCommand(player, [
-      policeEscorts.has(suspectStaticId) ? 'arrest' : 'escort',
-      suspectStaticId
-    ]);
-    return;
-  }
-
-  if (action !== 'cuffs' && action !== 'search') return;
-  const target = findNearbyInteractionTargetById(
-    player,
-    targetId,
-    playerInteractionActionRadius
-  );
-  if (!target) {
-    message(player, 'Игрок должен находиться рядом, не дальше 3 метров.');
-    return;
-  }
-  const now = Date.now();
-  const lastAction = policeInteractionCooldowns.get(player.id) || 0;
-  if (now - lastAction < 1000) {
-    message(player, 'Подожди немного перед следующим действием.');
-    return;
-  }
-  policeInteractionCooldowns.set(player.id, now);
-
-  const targetStaticId = factionStaticId(target);
-  const targetCharacter = characterFor(target);
-  if (!targetCharacter) return;
-
-  if (action === 'cuffs') {
-    const restraint = policeHandcuffs.get(targetStaticId);
-    if (restraint) {
-      if (restraint.officerStaticId !== factionStaticId(player)) {
-        message(player, 'Снять наручники может только сотрудник, который их надел.');
-        return;
-      }
-      releasePoliceHandcuffs(targetStaticId, 'Сотрудник снял с тебя наручники.');
-      message(player, `Наручники сняты с ${target.name || 'игрока'}.`);
-      return;
-    }
-    if (policeEscorts.has(targetStaticId) || targetCharacter.policeCustody) {
-      message(player, 'Игрок уже задержан сотрудниками УВД.');
-      return;
-    }
-    const targetHealth = Number(target.health);
-    if (target === player || target.vehicle ||
-        medicalDownedPlayers.has(target.id) ||
-        !Number.isFinite(targetHealth) || targetHealth <= 0) {
-      message(player, 'Нельзя надеть наручники на этого игрока сейчас.');
-      return;
-    }
-    policeHandcuffs.set(targetStaticId, {
-      officerStaticId: factionStaticId(player),
-      factionId: faction.id,
-      cuffedAt: now
-    });
-    target.call('ragerp:police:restrained', [true]);
-    message(player, `Наручники надеты на ${target.name || 'игрока'}.`);
-    message(target, `Сотрудник ${faction.name} надел на тебя наручники.`);
-    console.info(`[RageRP police interaction] ${factionStaticId(player)} cuffed ${targetStaticId} (${faction.id}).`);
-    return;
-  }
-
-  const restrained = policeHandcuffs.has(targetStaticId) ||
-    policeEscorts.has(targetStaticId) || Boolean(targetCharacter.policeCustody);
-  if (!restrained) {
-    message(player, 'Перед обыском игрок должен быть задержан или находиться в наручниках.');
-    return;
-  }
-
-  const inventory = ensureCharacterInventory(targetCharacter);
-  const contents = PlayerInteraction.inventorySummary(
-    inventory,
-    Inventory.ITEM_DEFINITIONS
-  );
-  message(player, `Обыск ${target.name || targetStaticId}:`);
-  if (!contents.length) {
-    message(player, 'Инвентарь пуст.');
-  } else {
-    contents.forEach((item) => {
-      message(player, `${item.name} ×${item.quantity}`);
-    });
-  }
-  message(target, `Сотрудник ${faction.name} провёл обыск. Предметы не изымались.`);
-  Admin.recordLog(
-    'inventory_search',
-    'law_enforcement_search',
-    factionStaticId(player),
-    targetStaticId,
-    `Обыск без изъятия предметов; найдено типов предметов: ${contents.length}.`
-  );
-}
-
-mp.events.add('ragerp:police:interact', (player, action, targetId) => {
-  if (!characterFor(player) || player.dimension !== 0 ||
-      openPhones.has(player.id) || openInventories.has(player.id) ||
-      openDealerships.has(player.id) || openFactionPanels.has(player.id) ||
-      openBusinesses.has(player.id) || hudNotifications.has(player.id)) return;
-  if (!['detain', 'cuffs', 'search'].includes(action)) {
-    message(player, 'Неизвестное полицейское взаимодействие.');
-    return;
-  }
-  handlePlayerPoliceInteraction(player, action, targetId);
-});
-
 mp.events.add('ragerp:medical:treat', (player, targetId) => {
   if (!Number.isSafeInteger(targetId) || targetId < 0 ||
       !characterFor(player) || player.dimension !== 0 ||
@@ -11162,7 +10112,6 @@ mp.events.add('ragerp:phone:action', (player, action, payload) => {
   const character = account.character;
 
   if (handleCourierJobAction(player, action, data)) return;
-  if (handleJobActivityAction(player, action, data)) return;
 
   if (action === 'refresh') {
     updatePhone(player, phoneStateFor(player));
@@ -11227,15 +10176,6 @@ mp.events.add('ragerp:phone:action', (player, action, payload) => {
       vehiclePassportDisplay: request.passport
     });
     vehiclePassportShareNotice(request.sender, `${request.targetName} открыл ваш ПТС.`);
-    return;
-  }
-
-  if (action === 'player-interaction:answer') {
-    if (typeof data.requestId !== 'string' || data.requestId.length > 64) {
-      phoneNotice(player, 'Некорректный запрос взаимодействия.');
-      return;
-    }
-    answerPlayerInteractionRequest(player, data.requestId, data.accepted);
     return;
   }
 
@@ -11967,23 +10907,7 @@ mp.events.add('ragerp:admin:action', (player, payload) => {
 
 mp.events.add('playerDeath', (player) => {
   const account = getAccount(player);
-  if (account) {
-    const staticId = ensureStaticId(account);
-    cleanupPoliceEscortsForPlayer(staticId);
-    Array.from(playerInteractionRequests.entries()).forEach(([targetId, request]) => {
-      if (request.senderStaticId !== staticId &&
-          request.targetStaticId !== staticId) return;
-      clearPlayerInteractionRequest(
-        targetId,
-        request.senderStaticId === staticId
-          ? 'Запрос отменён: отправитель погиб.'
-          : null,
-        request.targetStaticId === staticId
-          ? 'Запрос отменён: получатель погиб.'
-          : null
-      );
-    });
-  }
+  if (account) cleanupPoliceEscortsForPlayer(ensureStaticId(account));
   if (housingSessions.has(player.id)) {
     exitHousing(player, 'Ты покинул квартиру после смерти.');
   }
@@ -12018,14 +10942,11 @@ mp.events.add('playerQuit', (player) => {
   courierRoutes.delete(player.id);
   courierActionCooldowns.delete(player.id);
   courierApplications.delete(player.id);
-  workApplications.delete(player.id);
-  workRoutes.delete(player.id);
-  destroyWorkVehicle(player.id);
-  workActionCooldowns.delete(player.id);
   courierOfficeVisits.delete(player.id);
   truckerApplications.delete(player.id);
   truckerDepotVisits.delete(player.id);
   fuelTruckerCooldowns.delete(player.id);
+  fishingCooldowns.delete(player.id);
   const activeFuelTruckerRoute = fuelTruckerRoutes.get(player.id);
   if (activeFuelTruckerRoute) {
     try {
@@ -12142,6 +11063,12 @@ mp.events.add('playerQuit', (player) => {
     try {
       saveAccounts();
     } catch (error) {
+      if (uniformCheckpoint && uniformCheckpoint.payrollRollback) {
+        FactionPayroll.rollbackFactionPayroll(
+          uniformCheckpoint.account,
+          uniformCheckpoint.payrollRollback
+        );
+      }
       console.error('[RageRP session] Could not save disconnect state:', error);
     }
   }
@@ -12154,18 +11081,6 @@ mp.events.add('playerQuit', (player) => {
       targetId,
       request.sender === player ? 'Показ ПТС отменён: владелец отключился.' : null,
       request.target === player ? 'Показ ПТС отменён: получатель отключился.' : null
-    );
-  }
-  for (const [targetId, request] of playerInteractionRequests) {
-    if (request.sender !== player && request.target !== player) continue;
-    clearPlayerInteractionRequest(
-      targetId,
-      request.sender === player
-        ? 'Запрос отменён: отправитель отключился.'
-        : null,
-      request.target === player
-        ? 'Запрос отменён: получатель отключился.'
-        : null
     );
   }
 
@@ -12183,8 +11098,6 @@ mp.events.add('playerQuit', (player) => {
   phoneCallCooldowns.delete(player.id);
   vehicleCallCooldowns.delete(player.id);
   vehiclePassportShareCooldowns.delete(player.id);
-  playerInteractionRequestCooldowns.delete(player.id);
-  policeInteractionCooldowns.delete(player.id);
   vehicleLockCooldowns.delete(player.id);
   vehicleRefuelCooldowns.delete(player.id);
   vehicleStatsRequestCooldowns.delete(player.id);
@@ -12212,12 +11125,6 @@ mp.events.add('playerQuit', (player) => {
     const vehicle = spawned.entity;
     if (vehicle && mp.vehicles.exists(vehicle)) {
       clearVehicleRuntimeState(vehicle);
-      if (uniformCheckpoint && uniformCheckpoint.payrollRollback) {
-        FactionPayroll.rollbackFactionPayroll(
-          uniformCheckpoint.account,
-          uniformCheckpoint.payrollRollback
-        );
-      }
       unregisterVehicleFuel(vehicle);
       vehicle.destroy();
     }
@@ -12314,16 +11221,69 @@ console.log('[RageRP] RP mechanics loaded.');
 setInterval(() => {
   const now = Date.now();
   let changed = false;
+  const salaryPayments = [];
+  const salaryRollbacks = [];
   mp.players.forEach((player) => {
+    const account = getAccount(player);
     if (checkpointPlayerPlaytime(player, now)) changed = true;
+    const session = factionUniformTimeTracker.session(player.id);
+    if (!session) return;
+    if (!factionUniformSessionMatches(account, session)) {
+      stopInvalidFactionUniformSession(
+        player,
+        account && account.character
+      );
+      return;
+    }
+
+    try {
+      const uniformCheckpoint = factionUniformTimeTracker.checkpoint(
+        player.id,
+        account.character,
+        now
+      );
+      const result = FactionPayroll.processFactionPayroll(
+        account,
+        uniformCheckpoint.uniformTimeMs,
+        factionManager
+      );
+      if (uniformCheckpoint.changed || result.changed) changed = true;
+      if (result.changed && result.rollback) {
+        salaryRollbacks.push({ account, rollback: result.rollback });
+      }
+      if (result.payout) {
+        salaryPayments.push({
+          player,
+          account,
+          payout: result.payout
+        });
+      }
+    } catch (error) {
+      console.error(
+        `[RageRP payroll] Could not process uniform salary for ${player.name}:`,
+        error
+      );
+    }
   });
   if (changed) {
     try {
       saveAccounts();
     } catch (error) {
-      console.error('[RageRP session] Could not save playtime checkpoints:', error);
+      salaryRollbacks.forEach(({ account, rollback }) => {
+        FactionPayroll.rollbackFactionPayroll(account, rollback);
+      });
+      console.error('[RageRP payroll] Could not save playtime or uniform salary:', error);
+      return;
     }
   }
+  salaryPayments.forEach(({ player, payout }) => {
+    message(
+      player,
+      `Зарплата ${formatMoney(payout.amount)} зачислена на банковский счёт. ` +
+        `Ведомство: ${payout.factionName}; звание: ${payout.rankName}; ` +
+        `периодов: ${payout.periods}.`
+    );
+  });
 }, 60000);
 
 setInterval(updateVoiceRoutes, 1000);
@@ -12381,58 +11341,3 @@ setInterval(() => {
   notifyMchsMembers(`Автоматическая пожарная тревога: ${site.name}.`);
   broadcastMchsIncidentState();
 }, 5 * 60 * 1000);
-
-setInterval(() => {
-  const now = Date.now();
-  const salaryPayments = [];
-  const salaryRollbacks = [];
-  let changed = false;
-
-  mp.players.forEach((player) => {
-    const account = getAccount(player);
-    if (!account || !account.character) return;
-    const session = factionUniformTimeTracker.session(player.id);
-    if (!session) return;
-    if (!factionUniformSessionMatches(account, session)) {
-      stopInvalidFactionUniformSession(player, account.character);
-      return;
-    }
-
-    try {
-      const uniformCheckpoint = factionUniformTimeTracker.checkpoint(
-        player.id,
-        account.character,
-        now
-      );
-      const result = FactionPayroll.processFactionPayroll(
-        account,
-        uniformCheckpoint.uniformTimeMs,
-        factionManager
-      );
-      if (uniformCheckpoint.changed || result.changed) changed = true;
-      if (result.changed && result.rollback) {
-        salaryRollbacks.push({ account, rollback: result.rollback });
-      }
-      if (result.payout) salaryPayments.push({ player, payout: result.payout });
-    } catch (error) {
-      console.error(
-        `[RageRP payroll] Could not process uniform salary for ${player.name}:`,
-        error
-      );
-    }
-  });
-
-  if (!changed) return;
-  try {
-    saveAccounts();
-  } catch (error) {
-    salaryRollbacks.forEach(({ account, rollback }) => {
-      FactionPayroll.rollbackFactionPayroll(account, rollback);
-    });
-    console.error('[RageRP payroll] Could not save uniform salary:', error);
-    return;
-  }
-  salaryPayments.forEach(({ player, payout }) => {
-    factionSalaryNotice(player, payout);
-  });
-}, 60000);

@@ -88,6 +88,25 @@ test('equipping and returning multiple weapons preserves their ammo', () => {
   assert.equal(publicState.slots[1].ammo, 16);
 });
 
+test('loading ammo consumes one matching ammo stack and caps the equipped weapon', () => {
+  let state = inventory.createEmptyInventory();
+  state = inventory.addItems(state, 'pistol', 1).inventory;
+  state = inventory.addItems(state, 'pistol_ammo', 2).inventory;
+  state = inventory.equipItem(state, 0, 'secondary').inventory;
+  state.equipment.secondary.ammo = 110;
+
+  const loaded = inventory.loadAmmo(state, 1);
+  assert.ifError(loaded.error);
+  assert.equal(loaded.loaded, 10);
+  assert.equal(loaded.ammo, inventory.ITEM_DEFINITIONS.pistol.ammoCapacity);
+  assert.equal(loaded.inventory.equipment.secondary.ammo, 120);
+  assert.equal(inventory.countItems(loaded.inventory, 'pistol_ammo'), 1);
+  assert.equal(inventory.loadAmmo(loaded.inventory, 1).error, 'ammo-full');
+
+  const noWeapon = inventory.addItems(inventory.createEmptyInventory(), 'pistol_ammo', 1).inventory;
+  assert.equal(inventory.loadAmmo(noWeapon, 0).error, 'no-compatible-weapon');
+});
+
 test('normalization rejects unknown items and invalid quick slots', () => {
   const state = inventory.normalizeInventory({
     slots: [

@@ -188,6 +188,10 @@ try {
     Remove-Item -LiteralPath $serverDlc -Force
   }
   Move-Item -LiteralPath $temporaryDlc -Destination $serverDlc
+  $redundantServerStream = Join-Path $serverPackages 'stream'
+  if (Test-Path -LiteralPath $redundantServerStream) {
+    Remove-Item -LiteralPath $redundantServerStream -Recurse -Force
+  }
   Write-Host "Built RAGE:MP vehicle DLC: $serverDlc"
   Write-Host ("Archive size: {0:N0} bytes" -f (Get-Item -LiteralPath $serverDlc).Length)
 }

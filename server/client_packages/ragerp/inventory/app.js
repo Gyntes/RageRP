@@ -5,8 +5,20 @@
   const itemAction = document.getElementById('item-action');
   const transferAction = document.getElementById('transfer-action');
   const storageSwitch = document.getElementById('storage-switch');
+  const categoryFilter = document.getElementById('category-filter');
   const storageTabs = Array.from(document.querySelectorAll('[data-storage-mode]'));
   const itemCatalog = Object.create(null);
+  const categoryNames = {
+    medical: 'МЕДИЦИНА',
+    armor: 'БРОНЯ',
+    tools: 'ИНСТРУМЕНТЫ',
+    painkillers: 'ОБЕЗБОЛИВАЮЩЕЕ',
+    weapons: 'ОРУЖИЕ',
+    ammo: 'ПАТРОНЫ',
+    food: 'ЕДА',
+    supplies: 'РАСХОДНИКИ',
+    fishing: 'РЫБАЛКА'
+  };
   const iconMarkup = {
     medkit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v5h5v6h-5v5H9v-5H4V9h5z"/></svg>',
     adrenaline: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 18 9-9m-3-3 6 6m-2-9 5 5-3 3-5-5zM4 20l-1 1m10-7 2 2"/></svg>',
@@ -16,7 +28,18 @@
     lockpick: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 15 9m-3-3 6 6m-2-9 5 5-3 3-5-5zM4 20l-1 1"/></svg>',
     water: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3l2 2v12H7V8l2-2zM9 10h6M10 13h4"/></svg>',
     food: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 8 16-2v4L4 12zM5 13l14-2v3L6 17zM7 18h10"/></svg>',
-    soda: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3l2 2-1 13H8L7 8l2-2zM9 11h6M10 15h4"/></svg>'
+    soda: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3l2 2-1 13H8L7 8l2-2zM9 11h6M10 15h4"/></svg>',
+    shotgun: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9h15l3 2-2 3h-5l-1 5H8l1-5H5zM17 9V6h4v3"/></svg>',
+    smg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h13l2 2h3v4h-7l-2 2H8l-1 3H4l1-5-2-2zM7 8V5h3v3"/></svg>',
+    knife: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 10-10 7-3-3 7-10 10-4-4zM5 19l2 2"/></svg>',
+    bat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 19 13-13m-2-3 5 5M3 21l2-2"/></svg>',
+    ammo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V8l3-4 3 4v12zM13 20V9l3-4 3 4v11zM5 13h6m2 0h6"/></svg>',
+    painkiller: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4a5 5 0 0 1 7 0l6 6a5 5 0 0 1-7 7l-6-6a5 5 0 0 1 0-7zM9 14l6-6"/></svg>',
+    materials: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 8 8-5 8 5-8 5zM4 8v9l8 5 8-5V8M12 13v9"/></svg>',
+    fishing_rod: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 19 4m0 0-2 1m2-1 1 3m-7 4c4 0 6 2 6 5a4 4 0 0 1-8 0c0-2 1-4 2-5"/></svg>',
+    fishing: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 19 4m0 0-2 1m2-1 1 3m-7 4c4 0 6 2 6 5a4 4 0 0 1-8 0c0-2 1-4 2-5"/></svg>',
+    bait: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c-4 0-7 4-7 8a7 7 0 0 0 14 0c0-4-3-8-7-8zM9 13c1-2 2-3 4-3m-2 6 3-2"/></svg>',
+    fish: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c3-4 7-6 12-4l5-3v14l-5-3c-5 2-9 0-12-4zM8 11v2m-5-1-2-3m2 3-2 3"/></svg>'
   };
   let state = null;
   let selectedSlot = null;
@@ -24,6 +47,7 @@
   let dragSource = null;
   let toastTimer = null;
   let containerMode = 'player';
+  let selectedCategory = 'all';
 
   function escapeHtml(value) {
     return String(value == null ? '' : value)
@@ -142,25 +166,32 @@
     inventoryGrid.innerHTML = '';
     active.slots.forEach(function (stack, index) {
       const item = stack && itemCatalog[stack.itemId];
+      const visibleItem = item &&
+        (selectedCategory === 'all' || item.category === selectedCategory);
       const cell = document.createElement('button');
       cell.type = 'button';
       cell.className = `inventory-cell${selectedSlot === index ? ' is-selected' : ''}`;
       cell.dataset.inventorySlot = String(index);
-      cell.draggable = Boolean(item) && containerMode === 'player';
-      cell.setAttribute('aria-label', item
+      cell.draggable = Boolean(visibleItem) && containerMode === 'player';
+      cell.setAttribute('aria-label', visibleItem
         ? `${item.name}${item.type === 'weapon' ? `, патронов ${stack.ammo}` : ''}, количество ${stack.quantity}, слот ${index + 1}`
         : `Пустой слот ${index + 1}`);
-      if (item) {
-        cell.innerHTML = `${iconFor(item)}<span class="item-name">${escapeHtml(item.name)}</span>` +
-          (item.type === 'weapon' ? `<span class="item-ammo">${stack.ammo} патр.</span>` : '') +
+      if (visibleItem) {
+        cell.innerHTML = `${iconFor(visibleItem)}<span class="item-name">${escapeHtml(visibleItem.name)}</span>` +
+          (visibleItem.type === 'weapon' ? `<span class="item-ammo">${stack.ammo} патр.</span>` : '') +
           (stack.quantity > 1 ? `<span class="item-quantity">×${stack.quantity}</span>` : '');
       } else {
         cell.innerHTML = `<kbd>${String(index + 1).padStart(2, '0')}</kbd>`;
       }
       inventoryGrid.appendChild(cell);
     });
-    document.getElementById('empty-inventory').hidden =
-      active.slots.some(function (slot) { return slot !== null; });
+    const hasVisibleItems = active.slots.some(function (slot) {
+      const item = slot && itemCatalog[slot.itemId];
+      return item && (selectedCategory === 'all' || item.category === selectedCategory);
+    });
+    document.getElementById('empty-inventory').hidden = hasVisibleItems;
+    document.getElementById('empty-inventory-title').textContent =
+      selectedCategory === 'all' ? 'Пока пусто' : 'В этой категории пусто';
   }
 
   function renderQuickbar() {
@@ -214,9 +245,8 @@
     const definition = selectedItem.definition;
     icon.className = 'inspector-icon';
     icon.innerHTML = iconFor(definition);
-    type.textContent = definition.type === 'weapon'
-      ? 'ЭКИПИРОВКА'
-      : definition.type === 'tool' ? 'ИНСТРУМЕНТ' : 'РАСХОДУЕМЫЙ ПРЕДМЕТ';
+    type.textContent = categoryNames[definition.category] ||
+      (definition.type === 'weapon' ? 'ЭКИПИРОВКА' : 'ПРЕДМЕТ');
     name.textContent = definition.name;
     const quantity = selectedItem.stack ? ` · Количество: ${selectedItem.stack.quantity}` : '';
     const ammo = selectedItem.stack && definition.type === 'weapon'
@@ -225,8 +255,10 @@
     description.textContent = `${definition.description} Вес: ${definition.weight} кг${quantity}${ammo}`;
     itemAction.textContent = selectedItem.equipmentSlot
       ? 'Снять'
-      : definition.type === 'weapon' ? 'Экипировать' : 'Использовать';
-    itemAction.disabled = containerMode === 'trunk' || definition.type === 'tool';
+      : definition.type === 'weapon' ? 'Экипировать'
+        : definition.effect === 'fishing' ? 'Забросить удочку'
+          : definition.effect === 'ammo' ? 'Зарядить оружие' : 'Использовать';
+    itemAction.disabled = containerMode === 'trunk' || !definition.usable;
     copy.dataset.selected = selectedItem.equipmentSlot ? 'equipment' : 'inventory';
   }
 
@@ -243,6 +275,9 @@
     });
     document.querySelector('.storage-header .section-heading h3').textContent =
       containerMode === 'trunk' ? 'Багажник' : 'Рюкзак';
+    categoryFilter.querySelectorAll('[data-category]').forEach(function (button) {
+      button.classList.toggle('is-active', button.dataset.category === selectedCategory);
+    });
     document.getElementById('character-name').textContent = state.name || 'Персонаж';
     document.getElementById('character-static-id').textContent = state.staticId || '--- ---';
     renderVitals();
@@ -259,6 +294,7 @@
     containerMode = 'player';
     selectedSlot = null;
     selectedEquipment = null;
+    selectedCategory = 'all';
     render();
   }
 
@@ -373,7 +409,11 @@
     const cell = event.target.closest('[data-inventory-slot]');
     if (!cell) return;
     const slot = Number(cell.dataset.inventorySlot);
-    selectedSlot = itemForSlot(slot) ? slot : null;
+    const item = itemForSlot(slot);
+    selectedSlot = item &&
+      (selectedCategory === 'all' || item.definition.category === selectedCategory)
+      ? slot
+      : null;
     selectedEquipment = null;
     renderGrid();
     renderInspector();
@@ -392,6 +432,19 @@
       selectedEquipment = null;
       render();
     });
+  });
+
+  categoryFilter.addEventListener('click', function (event) {
+    const button = event.target.closest('[data-category]');
+    if (!button) return;
+    selectedCategory = button.dataset.category || 'all';
+    selectedSlot = null;
+    selectedEquipment = null;
+    categoryFilter.querySelectorAll('[data-category]').forEach(function (tab) {
+      tab.classList.toggle('is-active', tab === button);
+    });
+    renderGrid();
+    renderInspector();
   });
 
   document.querySelectorAll('[data-equipment-slot]').forEach(function (button) {
@@ -436,10 +489,9 @@
     if (selectedSlot === null) return;
     const item = itemForSlot(selectedSlot, state.inventory);
     if (!item) return;
-    if (item.definition.type === 'tool') return;
     if (item.definition.type === 'weapon') {
       sendAction('equip', { slot: selectedSlot, equipmentSlot: item.definition.equipSlot });
-    } else {
+    } else if (item.definition.usable) {
       sendAction('use', { slot: selectedSlot });
     }
   });

@@ -8,6 +8,7 @@ const ITEM_DEFINITIONS = Object.freeze(Object.assign(Object.create(null), {
     id: 'medkit',
     name: 'Аптечка',
     description: 'Восстанавливает 35 единиц здоровья.',
+    category: 'medical',
     type: 'consumable',
     effect: 'health',
     amount: 35,
@@ -19,6 +20,7 @@ const ITEM_DEFINITIONS = Object.freeze(Object.assign(Object.create(null), {
     id: 'adrenaline',
     name: 'Адреналин',
     description: 'При нокауте: 50% шанс подняться с 50 HP. Используется с экрана нокаута.',
+    category: 'medical',
     type: 'consumable',
     effect: 'adrenaline',
     amount: 50,
@@ -26,10 +28,35 @@ const ITEM_DEFINITIONS = Object.freeze(Object.assign(Object.create(null), {
     maxStack: 10,
     icon: 'adrenaline'
   }),
+  field_medkit: Object.freeze({
+    id: 'field_medkit',
+    name: 'Полевой комплект',
+    description: 'Компактный набор для первой помощи. Восстанавливает 55 здоровья.',
+    category: 'medical',
+    type: 'consumable',
+    effect: 'health',
+    amount: 55,
+    weight: 1.2,
+    maxStack: 2,
+    icon: 'medkit'
+  }),
+  vehicle_medkit: Object.freeze({
+    id: 'vehicle_medkit',
+    name: 'Автомобильная аптечка',
+    description: 'Небольшой набор первой помощи. Восстанавливает 25 здоровья.',
+    category: 'medical',
+    type: 'consumable',
+    effect: 'health',
+    amount: 25,
+    weight: 0.8,
+    maxStack: 3,
+    icon: 'medkit'
+  }),
   armor_vest: Object.freeze({
     id: 'armor_vest',
     name: 'Бронежилет',
     description: 'Восстанавливает 50 единиц брони.',
+    category: 'armor',
     type: 'consumable',
     effect: 'armour',
     amount: 50,
@@ -37,13 +64,41 @@ const ITEM_DEFINITIONS = Object.freeze(Object.assign(Object.create(null), {
     maxStack: 1,
     icon: 'armour'
   }),
+  light_armor: Object.freeze({
+    id: 'light_armor',
+    name: 'Лёгкий бронежилет',
+    description: 'Лёгкая защита. Восстанавливает 25 единиц брони.',
+    category: 'armor',
+    type: 'consumable',
+    effect: 'armour',
+    amount: 25,
+    weight: 2,
+    maxStack: 1,
+    icon: 'armour'
+  }),
+  heavy_armor: Object.freeze({
+    id: 'heavy_armor',
+    name: 'Усиленный бронежилет',
+    description: 'Защитный жилет с усиленными пластинами. Восстанавливает 75 брони.',
+    category: 'armor',
+    type: 'consumable',
+    effect: 'armour',
+    amount: 75,
+    weight: 5,
+    maxStack: 1,
+    icon: 'armour'
+  }),
   pistol: Object.freeze({
     id: 'pistol',
     name: 'Пистолет',
     description: 'Личное оружие. Можно экипировать во второй слот.',
+    category: 'weapons',
     type: 'weapon',
     equipSlot: 'secondary',
     weaponName: 'weapon_pistol',
+    ammoClass: 'pistol',
+    ammoCapacity: 120,
+    usesAmmo: true,
     ammo: 48,
     weight: 2.5,
     maxStack: 1,
@@ -53,18 +108,147 @@ const ITEM_DEFINITIONS = Object.freeze(Object.assign(Object.create(null), {
     id: 'carbine',
     name: 'Карабин',
     description: 'Основное оружие. Можно экипировать в первый слот.',
+    category: 'weapons',
     type: 'weapon',
     equipSlot: 'primary',
     weaponName: 'weapon_carbinerifle',
+    ammoClass: 'rifle',
+    ammoCapacity: 360,
+    usesAmmo: true,
     ammo: 90,
     weight: 4.5,
     maxStack: 1,
     icon: 'carbine'
   }),
+  shotgun: Object.freeze({
+    id: 'shotgun',
+    name: 'Помповое ружьё',
+    description: 'Оружие ближнего боя на средней дистанции.',
+    category: 'weapons',
+    type: 'weapon',
+    equipSlot: 'primary',
+    weaponName: 'weapon_pumpshotgun',
+    ammoClass: 'shotgun',
+    ammoCapacity: 120,
+    usesAmmo: true,
+    ammo: 32,
+    weight: 4,
+    maxStack: 1,
+    icon: 'shotgun'
+  }),
+  smg: Object.freeze({
+    id: 'smg',
+    name: 'Пистолет-пулемёт',
+    description: 'Компактное автоматическое оружие.',
+    category: 'weapons',
+    type: 'weapon',
+    equipSlot: 'primary',
+    weaponName: 'weapon_smg',
+    ammoClass: 'smg',
+    ammoCapacity: 240,
+    usesAmmo: true,
+    ammo: 90,
+    weight: 3,
+    maxStack: 1,
+    icon: 'smg'
+  }),
+  knife: Object.freeze({
+    id: 'knife',
+    name: 'Нож',
+    description: 'Оружие ближнего боя.',
+    category: 'weapons',
+    type: 'weapon',
+    equipSlot: 'secondary',
+    weaponName: 'weapon_knife',
+    usesAmmo: false,
+    ammo: 0,
+    weight: 0.5,
+    maxStack: 1,
+    icon: 'knife'
+  }),
+  bat: Object.freeze({
+    id: 'bat',
+    name: 'Бита',
+    description: 'Простое оружие ближнего боя.',
+    category: 'weapons',
+    type: 'weapon',
+    equipSlot: 'secondary',
+    weaponName: 'weapon_bat',
+    usesAmmo: false,
+    ammo: 0,
+    weight: 1,
+    maxStack: 1,
+    icon: 'bat'
+  }),
+  pistol_ammo: Object.freeze({
+    id: 'pistol_ammo',
+    name: 'Пистолетные патроны',
+    description: 'Пополняют запас пистолетных патронов на 24.',
+    category: 'ammo',
+    type: 'consumable',
+    effect: 'ammo',
+    ammoClass: 'pistol',
+    amount: 24,
+    weight: 0.2,
+    maxStack: 10,
+    icon: 'ammo'
+  }),
+  rifle_ammo: Object.freeze({
+    id: 'rifle_ammo',
+    name: 'Винтовочные патроны',
+    description: 'Пополняют запас винтовочных патронов на 30.',
+    category: 'ammo',
+    type: 'consumable',
+    effect: 'ammo',
+    ammoClass: 'rifle',
+    amount: 30,
+    weight: 0.35,
+    maxStack: 10,
+    icon: 'ammo'
+  }),
+  shotgun_ammo: Object.freeze({
+    id: 'shotgun_ammo',
+    name: 'Патроны для дробовика',
+    description: 'Пополняют запас патронов для дробовика на 8.',
+    category: 'ammo',
+    type: 'consumable',
+    effect: 'ammo',
+    ammoClass: 'shotgun',
+    amount: 8,
+    weight: 0.3,
+    maxStack: 10,
+    icon: 'ammo'
+  }),
+  smg_ammo: Object.freeze({
+    id: 'smg_ammo',
+    name: 'Патроны для ПП',
+    description: 'Пополняют запас патронов для ПП на 30.',
+    category: 'ammo',
+    type: 'consumable',
+    effect: 'ammo',
+    ammoClass: 'smg',
+    amount: 30,
+    weight: 0.3,
+    maxStack: 10,
+    icon: 'ammo'
+  }),
+  painkiller: Object.freeze({
+    id: 'painkiller',
+    name: 'Обезболивающее',
+    description: 'Помогает прийти в себя. Восстанавливает 15 здоровья.',
+    category: 'painkillers',
+    type: 'consumable',
+    effect: 'health',
+    amount: 15,
+    weight: 0.1,
+    maxStack: 5,
+    icon: 'painkiller'
+  }),
   lockpick: Object.freeze({
     id: 'lockpick',
     name: 'Отмычка',
     description: 'Инструмент для попытки взлома закрытого автомобиля.',
+    category: 'tools',
     type: 'tool',
     weight: 0.2,
     maxStack: 5,
@@ -74,7 +258,10 @@ const ITEM_DEFINITIONS = Object.freeze(Object.assign(Object.create(null), {
     id: 'business_water',
     name: 'Бутылка воды',
     description: 'Товар из магазина.',
-    type: 'goods',
+    category: 'food',
+    type: 'consumable',
+    effect: 'health',
+    amount: 5,
     weight: 0.5,
     maxStack: 10,
     icon: 'water'
@@ -83,7 +270,10 @@ const ITEM_DEFINITIONS = Object.freeze(Object.assign(Object.create(null), {
     id: 'business_sandwich',
     name: 'Бутерброд',
     description: 'Товар из магазина.',
-    type: 'goods',
+    category: 'food',
+    type: 'consumable',
+    effect: 'health',
+    amount: 10,
     weight: 0.5,
     maxStack: 10,
     icon: 'food'
@@ -92,10 +282,116 @@ const ITEM_DEFINITIONS = Object.freeze(Object.assign(Object.create(null), {
     id: 'business_soda',
     name: 'Газировка',
     description: 'Товар из магазина.',
-    type: 'goods',
+    category: 'food',
+    type: 'consumable',
+    effect: 'health',
+    amount: 5,
     weight: 0.5,
     maxStack: 10,
     icon: 'soda'
+  }),
+  chocolate: Object.freeze({
+    id: 'chocolate',
+    name: 'Шоколад',
+    description: 'Быстрый перекус. Восстанавливает 8 здоровья.',
+    category: 'food',
+    type: 'consumable',
+    effect: 'health',
+    amount: 8,
+    weight: 0.2,
+    maxStack: 10,
+    icon: 'food'
+  }),
+  canned_food: Object.freeze({
+    id: 'canned_food',
+    name: 'Консервы',
+    description: 'Питательный запас еды. Восстанавливает 12 здоровья.',
+    category: 'food',
+    type: 'consumable',
+    effect: 'health',
+    amount: 12,
+    weight: 0.4,
+    maxStack: 10,
+    icon: 'food'
+  }),
+  coffee: Object.freeze({
+    id: 'coffee',
+    name: 'Кофе',
+    description: 'Горячий напиток. Восстанавливает 6 здоровья.',
+    category: 'food',
+    type: 'consumable',
+    effect: 'health',
+    amount: 6,
+    weight: 0.3,
+    maxStack: 10,
+    icon: 'water'
+  }),
+  crafting_materials: Object.freeze({
+    id: 'crafting_materials',
+    name: 'Материалы',
+    description: 'Базовые компоненты для будущих производственных рецептов.',
+    category: 'supplies',
+    type: 'goods',
+    weight: 0.5,
+    maxStack: 20,
+    icon: 'materials'
+  }),
+  fishing_rod: Object.freeze({
+    id: 'fishing_rod',
+    name: 'Удочка',
+    description: 'Используется для ловли рыбы в отмеченной зоне.',
+    category: 'fishing',
+    type: 'tool',
+    effect: 'fishing',
+    weight: 3,
+    maxStack: 1,
+    icon: 'fishing'
+  }),
+  fishing_bait: Object.freeze({
+    id: 'fishing_bait',
+    name: 'Наживка',
+    description: 'Расходуется при каждой попытке ловли.',
+    category: 'fishing',
+    type: 'goods',
+    weight: 0.1,
+    maxStack: 20,
+    icon: 'bait'
+  }),
+  fish_perch: Object.freeze({
+    id: 'fish_perch',
+    name: 'Окунь',
+    description: 'Свежая рыба. Восстанавливает 5 здоровья.',
+    category: 'fishing',
+    type: 'consumable',
+    effect: 'health',
+    amount: 5,
+    weight: 0.4,
+    maxStack: 10,
+    icon: 'fish'
+  }),
+  fish_trout: Object.freeze({
+    id: 'fish_trout',
+    name: 'Форель',
+    description: 'Свежая рыба. Восстанавливает 10 здоровья.',
+    category: 'fishing',
+    type: 'consumable',
+    effect: 'health',
+    amount: 10,
+    weight: 0.8,
+    maxStack: 10,
+    icon: 'fish'
+  }),
+  fish_salmon: Object.freeze({
+    id: 'fish_salmon',
+    name: 'Лосось',
+    description: 'Редкий улов. Восстанавливает 15 здоровья.',
+    category: 'fishing',
+    type: 'consumable',
+    effect: 'health',
+    amount: 15,
+    weight: 1.2,
+    maxStack: 10,
+    icon: 'fish'
   })
 }));
 
@@ -400,6 +696,45 @@ function consumeItem(inventory, inventorySlot) {
   };
 }
 
+function loadAmmo(inventory, inventorySlot) {
+  if (!Number.isInteger(inventorySlot) ||
+      inventorySlot < 0 || inventorySlot >= SLOT_COUNT) {
+    return { error: 'invalid-slot' };
+  }
+  const stack = inventory.slots[inventorySlot];
+  if (!stack) return { error: 'empty-slot' };
+  const ammoItem = ITEM_DEFINITIONS[stack.itemId];
+  if (!ammoItem || ammoItem.effect !== 'ammo' || !ammoItem.ammoClass) {
+    return { error: 'not-ammo' };
+  }
+
+  const equipmentSlot = EQUIPMENT_SLOTS.find((slot) => {
+    const weapon = ITEM_DEFINITIONS[equippedItemId(inventory.equipment[slot])];
+    return weapon && weapon.ammoClass === ammoItem.ammoClass;
+  });
+  if (!equipmentSlot) return { error: 'no-compatible-weapon' };
+
+  const equipped = inventory.equipment[equipmentSlot];
+  const weapon = ITEM_DEFINITIONS[equippedItemId(equipped)];
+  const currentAmmo = validAmmo(isRecord(equipped) ? equipped.ammo : null, weapon.ammo);
+  const capacity = Number.isSafeInteger(weapon.ammoCapacity)
+    ? weapon.ammoCapacity
+    : 999;
+  const loaded = Math.min(ammoItem.amount, capacity - currentAmmo);
+  if (loaded < 1) return { error: 'ammo-full' };
+
+  const next = cloneInventory(inventory);
+  next.equipment[equipmentSlot].ammo = currentAmmo + loaded;
+  const removed = removeItems(next, ammoItem.id, 1);
+  if (removed.error) return removed;
+  return {
+    inventory: removed.inventory,
+    weaponName: weapon.weaponName,
+    ammo: currentAmmo + loaded,
+    loaded
+  };
+}
+
 function countItems(inventory, itemId) {
   return inventory.slots.reduce((count, slot) =>
     slot && slot.itemId === itemId ? count + slot.quantity : count, 0);
@@ -492,6 +827,7 @@ module.exports = {
   equipItem,
   inventoryForClient,
   inventoryWeight,
+  loadAmmo,
   moveSlot,
   normalizeInventory,
   removeItems,
