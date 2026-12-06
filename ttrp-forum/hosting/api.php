@@ -122,7 +122,7 @@ function api_timestamp(): string
     return gmdate('Y-m-d\TH:i:s\Z');
 }
 
-function api_registration_config(PDO $pdo): array
+function api_registration_config(PDO $pdo, array $structure): array
 {
     global $forumConfig;
     $siteKey = trim((string)($forumConfig['turnstile_site_key'] ?? ''));
@@ -141,7 +141,11 @@ function api_registration_config(PDO $pdo): array
         filter_var($mailFrom, FILTER_VALIDATE_EMAIL) !== false &&
         function_exists('mail') && $verifiedColumn && $tokenTable && $migrationComplete;
 
-    return ['enabled' => $enabled, 'siteKey' => $siteKey];
+    return [
+        'enabled' => $enabled,
+        'siteKey' => $siteKey,
+        'servers' => $structure['servers'],
+    ];
 }
 
 function api_verify_turnstile(string $token): void
@@ -1013,7 +1017,7 @@ function api_dispatch(PDO $pdo, array $structure): void
         forum_json_response(200, api_get_topic($pdo, $structure, (int)$match[1], true));
     }
     if ($method === 'GET' && $route === '/api/auth/registration-config') {
-        forum_json_response(200, api_registration_config($pdo));
+        forum_json_response(200, api_registration_config($pdo, $structure));
     }
     if ($method === 'GET' && $route === '/api/auth/me') {
         forum_json_response(200, ['user' => api_current_user($pdo)]);
@@ -1021,7 +1025,7 @@ function api_dispatch(PDO $pdo, array $structure): void
     if ($method === 'POST' && $route === '/api/auth/register') {
         api_limit_requests($pdo, 'register', 8, 900);
         $body = api_request_body();
-        $registrationConfig = api_registration_config($pdo);
+        $registrationConfig = api_registration_config($pdo, $structure);
         if (!$registrationConfig['enabled']) {
             throw new ForumHttpError(503, 'Регистрация временно недоступна: настройка CAPTCHA, почты или базы не завершена.');
         }
@@ -1035,7 +1039,6 @@ function api_dispatch(PDO $pdo, array $structure): void
         }
         if (!is_array($body['servers'] ?? null) ||
             count($body['servers']) < 1 ||
-            count($body['servers']) > 7 ||
             count(array_unique($body['servers'])) !== count($body['servers'])) {
             throw new ForumHttpError(400, 'Выберите хотя бы один сервер.');
         }
@@ -1045,7 +1048,7 @@ function api_dispatch(PDO $pdo, array $structure): void
                 throw new ForumHttpError(400, 'Выберите корректные игровые серверы.');
             }
             $serverNumber = (int)$server;
-            if ($serverNumber < 1 || $serverNumber > 7) {
+            if (!in_array($serverNumber, api_active_server_numbers($structure), true)) {
                 throw new ForumHttpError(400, 'Выберите корректные игровые серверы.');
             }
             $servers[] = $serverNumber;

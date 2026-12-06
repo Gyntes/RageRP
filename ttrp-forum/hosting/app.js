@@ -112,13 +112,7 @@ function renderSharedLayout() {
         <input class="dialog-input" id="auth-email" name="email" type="email" autocomplete="email" maxlength="254" data-register-only hidden>
         <fieldset class="dialog-server-list" data-register-only hidden>
           <legend class="dialog-label">Сервер</legend>
-          <label><input type="checkbox" name="server" value="1"><span>RMRP Сервер №1 | Рублёвка</span></label>
-          <label><input type="checkbox" name="server" value="2"><span>RMRP Сервер №2 | Арбат</span></label>
-          <label><input type="checkbox" name="server" value="3"><span>RMRP Сервер №3 | Палехи</span></label>
-          <label><input type="checkbox" name="server" value="4"><span>RMRP Сервер №4 | Тверской</span></label>
-          <label><input type="checkbox" name="server" value="5"><span>RMRP Сервер №5 | Кутузовский</span></label>
-          <label><input type="checkbox" name="server" value="6"><span>RMRP Сервер №6 | Лубянка</span></label>
-          <label><input type="checkbox" name="server" value="7"><span>RMRP Сервер №7 | Таганский</span></label>
+          <div data-registration-servers></div>
         </fieldset>
         <label class="dialog-label" for="auth-static-id" data-register-only hidden>Статический ID</label>
         <input class="dialog-input" id="auth-static-id" name="staticId" inputmode="numeric" maxlength="7" placeholder="Например, 123-456" autocomplete="off" data-register-only hidden>
@@ -188,6 +182,12 @@ function setAuthMode(mode) {
   const register = mode === "register";
   const dialog = document.querySelector("[data-auth-dialog]");
   dialog.dataset.mode = mode;
+  const serverContainer = document.querySelector("[data-registration-servers]");
+  if (serverContainer) {
+    serverContainer.innerHTML = (state.registrationConfig?.servers || []).map(server => `
+      <label><input type="checkbox" name="server" value="${Number(server.number)}"><span>${escapeHtml(server.name)}</span></label>
+    `).join("");
+  }
   document.querySelector("[data-auth-title]").textContent = register ? "Регистрация" : "Вход";
   document.querySelector("[data-auth-submit]").textContent = register ? "Создать аккаунт" : "Войти";
   document.querySelector("[data-auth-switch]").textContent = register ? "Уже есть аккаунт? Войти" : "Нет аккаунта? Регистрация";

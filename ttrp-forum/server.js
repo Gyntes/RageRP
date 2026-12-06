@@ -1417,9 +1417,8 @@ async function handleApi(request, response, url) {
     }
     if (!Array.isArray(body.servers) ||
         body.servers.length < 1 ||
-        body.servers.length > 7 ||
         new Set(body.servers).size !== body.servers.length ||
-        body.servers.some(server => !Number.isInteger(server) || server < 1 || server > 7)) {
+        body.servers.some(server => !Number.isInteger(server) || server !== 1)) {
       throw new HttpError(400, "Выберите хотя бы один сервер.");
     }
     const staticId = requireText(body.staticId, "статический ID", 7, 7);

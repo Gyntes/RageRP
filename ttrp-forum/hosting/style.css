@@ -147,6 +147,11 @@ h1, h2, h3, p { margin-top: 0; }
 .dialog-card h2 { margin: 0 0 7px; font-size: 25px; }
 .dialog-close { position: absolute; top: 12px; right: 15px; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 25px; }
 .dialog-label { margin-top: 3px; font-size: 12px; font-weight: 700; }
+.dialog-server-list { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 12px; margin: 0; padding: 0; border: 0; }
+.dialog-server-list legend { grid-column: 1 / -1; margin-bottom: 2px; }
+.dialog-server-list [data-registration-servers] { display: grid; grid-column: 1 / -1; grid-template-columns: 1fr 1fr; gap: 7px 12px; }
+.dialog-server-list [data-registration-servers] label { display: flex; align-items: flex-start; gap: 7px; font-size: 12px; line-height: 1.35; cursor: pointer; }
+.dialog-server-list [data-registration-servers] input { flex: 0 0 auto; margin-top: 1px; accent-color: var(--accent); }
 .dialog-input { width: 100%; min-height: 42px; padding: 10px 11px; border: 1px solid var(--line); outline: 0; background: var(--surface-soft); color: var(--text); font-size: 13px; }
 .dialog-input:focus { border-color: var(--accent); }
 .dialog-textarea { min-height: 125px; resize: vertical; }

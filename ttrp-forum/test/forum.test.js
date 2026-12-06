@@ -249,7 +249,7 @@ test("serves the forum and persists a complete account/topic/reply flow", async 
       username: "AnotherResident",
       email: "RESIDENT@example.com",
       password: "AnotherPassword92",
-      servers: [2, 3],
+      servers: [1],
       staticId: "123-458",
       acceptedRules: true
     }
