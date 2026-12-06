@@ -19,6 +19,7 @@ const FUEL_TAX_PERCENT = 10;
 const INTERACTION_RADIUS = 8;
 const DEPOT = Object.freeze({
   position: Object.freeze({ x: 844.8, y: -3202.7, z: 5.9 }),
+  vehicleSpawnPosition: Object.freeze({ x: 812.42, y: -3218.94, z: 5.9 }),
   employmentPosition: Object.freeze({ x: 844.8, y: -3207.7, z: 5.9 }),
   heading: 90,
   radius: 8
@@ -58,7 +59,10 @@ function validOrder(order) {
     Number.isFinite(Date.parse(order.createdAt)) &&
     (order.status === 'assigned'
       ? staticIdPattern.test(String(order.driverStaticId || ''))
-      : order.driverStaticId === null) &&
+      : order.status === 'delivered'
+        ? order.driverStaticId === null ||
+          staticIdPattern.test(String(order.driverStaticId || ''))
+        : order.driverStaticId === null) &&
     (order.completedAt === null ||
       (typeof order.completedAt === 'string' &&
         Number.isFinite(Date.parse(order.completedAt))));

@@ -15,7 +15,14 @@
     appeal_search: 'Поиск обращений'
   };
 
-  let state = { players: [], logs: [], staticId: '' };
+  let state = {
+    players: [],
+    logs: [],
+    staticId: '',
+    commandHelp: [],
+    vehicleCatalog: [],
+    adminVehicles: []
+  };
   let selectedPlayer = null;
   let selectedCategory = 'all';
 
@@ -238,6 +245,44 @@
     renderVehicleManager();
   }
 
+  function renderCommandHelp(commands) {
+    const list = document.getElementById('command-help-list');
+    list.innerHTML = '';
+    if (!Array.isArray(commands) || !commands.length) {
+      list.textContent = 'Справка команд недоступна.';
+      return;
+    }
+    commands.forEach(function (entry) {
+      if (!entry || typeof entry.command !== 'string' ||
+          typeof entry.description !== 'string') return;
+      const row = document.createElement('article');
+      row.className = 'command-help-row';
+      const command = document.createElement('code');
+      command.textContent = entry.command;
+      const description = document.createElement('p');
+      description.textContent = entry.description;
+      row.appendChild(command);
+      row.appendChild(description);
+      if (typeof entry.action === 'string') {
+        const runButton = document.createElement('button');
+        runButton.type = 'button';
+        runButton.className = 'command-run-button';
+        runButton.textContent = 'Открыть';
+        runButton.addEventListener('click', function () {
+          if (entry.action !== 'vehicles' && !selectedPlayer) return;
+          document.getElementById('command-help-modal').hidden = true;
+          if (entry.action === 'vehicles') {
+            openVehicleManager();
+          } else {
+            openModal(entry.action);
+          }
+        });
+        row.appendChild(runButton);
+      }
+      list.appendChild(row);
+    });
+  }
+
   function closeModal() {
     document.getElementById('admin-modal').hidden = true;
     document.getElementById('admin-modal-form').classList.remove('vehicle-manager-form');
@@ -303,6 +348,12 @@
     trigger('ragerp:admin:close');
   });
   document.getElementById('open-vehicles').addEventListener('click', openVehicleManager);
+  document.getElementById('open-command-help').addEventListener('click', function () {
+    document.getElementById('command-help-modal').hidden = false;
+  });
+  document.getElementById('close-command-help').addEventListener('click', function () {
+    document.getElementById('command-help-modal').hidden = true;
+  });
   document.getElementById('close-modal').addEventListener('click', closeModal);
   document.getElementById('cancel-modal').addEventListener('click', closeModal);
   document.getElementById('player-search').addEventListener('input', renderPlayers);
@@ -318,6 +369,11 @@
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
+      const helpModal = document.getElementById('command-help-modal');
+      if (!helpModal.hidden) {
+        helpModal.hidden = true;
+        return;
+      }
       trigger('ragerp:admin:close');
     }
   });
@@ -348,6 +404,7 @@
       renderCategories(state.categories);
       renderPlayers();
       renderLogs(state.logs);
+      renderCommandHelp(state.commandHelp);
       selectCategory('all');
     },
     setLogs: function (payload) {

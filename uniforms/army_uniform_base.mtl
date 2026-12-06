@@ -1,0 +1,202 @@
+newmtl service_green
+Ka 0.035 0.12 0.065
+Kd 0.035 0.12 0.065
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl service_trousers
+Ka 0.03 0.085 0.05
+Kd 0.03 0.085 0.05
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl undershirt
+Ka 0.73 0.70 0.58
+Kd 0.73 0.70 0.58
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl field_olive
+Ka 0.17 0.19 0.07
+Kd 0.17 0.19 0.07
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl field_trousers
+Ka 0.12 0.13 0.05
+Kd 0.12 0.13 0.05
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl armor_olive
+Ka 0.13 0.17 0.12
+Kd 0.13 0.17 0.12
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl armor_dark
+Ka 0.07 0.095 0.075
+Kd 0.07 0.095 0.075
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl gear_olive
+Ka 0.18 0.21 0.15
+Kd 0.18 0.21 0.15
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl strap_dark
+Ka 0.055 0.07 0.055
+Kd 0.055 0.07 0.055
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl helmet_hardware
+Ka 0.035 0.045 0.04
+Kd 0.035 0.045 0.04
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl field_gloves
+Ka 0.12 0.15 0.105
+Kd 0.12 0.15 0.105
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl epaulette_service
+Ka 0.44 0.10 0.08
+Kd 0.44 0.10 0.08
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl epaulette_field
+Ka 0.22 0.25 0.16
+Kd 0.22 0.25 0.16
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl rank_gold
+Ka 0.82 0.65 0.27
+Kd 0.82 0.65 0.27
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl rank_field_gold
+Ka 0.58 0.53 0.30
+Kd 0.58 0.53 0.30
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl boots
+Ka 0.055 0.06 0.055
+Kd 0.055 0.06 0.055
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl boot_sole
+Ka 0.025 0.028 0.025
+Kd 0.025 0.028 0.025
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl belt
+Ka 0.09 0.10 0.085
+Kd 0.09 0.10 0.085
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl skin
+Ka 0.63 0.43 0.31
+Kd 0.63 0.43 0.31
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl patch_border
+Ka 0.63 0.15 0.12
+Kd 0.63 0.15 0.12
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl name_tape
+Ka 0.17 0.20 0.14
+Kd 0.17 0.20 0.14
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl service_tape
+Ka 0.06 0.12 0.08
+Kd 0.06 0.12 0.08
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl flag_white
+Ka 0.90 0.89 0.82
+Kd 0.90 0.89 0.82
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl flag_blue
+Ka 0.10 0.22 0.58
+Kd 0.10 0.22 0.58
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl flag_red
+Ka 0.68 0.12 0.12
+Kd 0.68 0.12 0.12
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl patch_military_police
+Ka 0.12 0.15 0.14
+Kd 0.12 0.15 0.14
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl patch_military_commissariat
+Ka 0.48 0.11 0.10
+Kd 0.48 0.11 0.10
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl patch_airborne
+Ka 0.12 0.27 0.55
+Kd 0.12 0.27 0.55
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2
+
+newmtl patch_medical
+Ka 0.62 0.12 0.12
+Kd 0.62 0.12 0.12
+Ks 0.12 0.12 0.12
+Ns 24
+illum 2

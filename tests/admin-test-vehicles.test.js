@@ -3,15 +3,17 @@ const assert = require('node:assert/strict');
 const AdminTestVehicles = require('../server/resources/ragerp/admin-test-vehicles');
 
 test('admin test vehicle lookup only accepts supported model IDs', () => {
-  assert.deepEqual(AdminTestVehicles.getSupportedModelIds(), [
-    'blista',
-    'bmwm5g90',
-    'ragerp_vaz2106',
-    'ragerp_vaz2114'
+  const supportedModels = AdminTestVehicles.getSupportedModelIds();
+  assert.deepEqual(supportedModels.slice(0, 4), [
+    'blista', 'bmwm5g90', 'ragerp_vaz2106', 'ragerp_vaz2114'
   ]);
+  assert.equal(supportedModels.length, 344);
+  assert.ok(supportedModels.includes('18rs7'));
+  assert.equal(AdminTestVehicles.getVehicle('18rs7').name, 'Audi RS7');
+  assert.ok(supportedModels.includes('2019m5'));
+  assert.equal(AdminTestVehicles.getVehicle('2019m5').name, 'BMW M5');
   assert.equal(AdminTestVehicles.getVehicle(' RAGERP_VAZ2106 ').name, 'ВАЗ-2106');
-  assert.equal(AdminTestVehicles.getVehicle('2103'), null);
-  assert.equal(AdminTestVehicles.getVehicle('adder'), null);
+  assert.equal(AdminTestVehicles.getVehicle('not_a_vehicle'), null);
   assert.equal(AdminTestVehicles.getVehicle('toString'), null);
 });
 

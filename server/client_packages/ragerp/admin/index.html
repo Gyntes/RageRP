@@ -13,10 +13,9 @@
         <p>АДМИНИСТРИРОВАНИЕ</p>
         <h1>Админ меню</h1>
       </div>
-      <div class="admin-header-actions">
-        <button id="open-vehicles" type="button">Автомобили</button>
-        <button id="close-admin" type="button" aria-label="Закрыть">×</button>
-      </div>
+      <button id="open-vehicles" type="button">Автомобили</button>
+      <button id="open-command-help" type="button">Команды</button>
+      <button id="close-admin" type="button" aria-label="Закрыть">×</button>
     </header>
 
     <section class="admin-grid">
@@ -78,6 +77,15 @@
       </footer>
     </form>
   </section>
-  <script src="app.js?v=20261129-1"></script>
+  <section class="help-modal" id="command-help-modal" hidden>
+    <div class="help-panel" role="dialog" aria-modal="true" aria-labelledby="command-help-title">
+      <header>
+        <h2 id="command-help-title">Команды и действия администратора</h2>
+        <button id="close-command-help" type="button" aria-label="Закрыть">×</button>
+      </header>
+      <div id="command-help-list" class="command-help-list"></div>
+    </div>
+  </section>
+  <script src="app.js?v=20261129-2"></script>
 </body>
 </html>

@@ -5,7 +5,7 @@
   const homeAppsRail = document.getElementById('home-apps-rail');
   const homePages = Array.from(document.querySelectorAll('[data-app-page]'));
   const homePageIndicator = document.getElementById('home-page-indicator');
-  const homeDock = document.getElementById('home-dock');
+  const homeQuickActionsButton = document.getElementById('home-quick-actions');
   const appScreen = document.getElementById('app-screen');
   const bottomNav = document.getElementById('bottom-nav');
   const quickActionsOverlay = document.getElementById('quick-actions-overlay');
@@ -22,6 +22,8 @@
   const officialDocumentOverlay = document.getElementById('official-document-overlay');
   const officialDocumentSheet = document.getElementById('official-document-sheet');
   const passportShareOverlay = document.getElementById('passport-share-overlay');
+  const playerInteractionRequestOverlay = document.getElementById('player-interaction-request-overlay');
+  const sharedIdentityOverlay = document.getElementById('shared-identity-overlay');
   const prisonerFileOverlay = document.getElementById('prisoner-file-overlay');
   const prisonerFileSheet = document.getElementById('prisoner-file-sheet');
   const toast = document.getElementById('toast');
@@ -59,6 +61,8 @@
     vehiclePassportTargets: null,
     vehiclePassportTargetsLoading: false,
     passportShareRequest: null,
+    playerInteractionRequest: null,
+    identityCard: null,
     numbers: [],
     jobs: null,
     selectedJobId: null,
@@ -149,6 +153,43 @@
     }
   }
 
+  function renderPlayerInteractionRequest(request) {
+    const validRequest = request && typeof request.requestId === 'string' &&
+      request.requestId.length <= 64 &&
+      ['identity', 'cash'].includes(request.type) &&
+      (request.type !== 'cash' ||
+        (Number.isSafeInteger(request.amount) && request.amount > 0));
+    state.playerInteractionRequest = validRequest ? request : null;
+    playerInteractionRequestOverlay.hidden = !state.playerInteractionRequest;
+    if (!state.playerInteractionRequest) return;
+
+    document.getElementById('player-interaction-request-name').textContent =
+      String(request.fromName || 'Игрок');
+    document.getElementById('player-interaction-request-title').textContent =
+      request.type === 'cash' ? 'Предложение наличных' : 'Запрос удостоверения';
+    document.getElementById('player-interaction-request-details').textContent =
+      request.type === 'cash'
+        ? `Предлагает передать ${formatMoney(request.amount)}.`
+        : 'Просит показать имя персонажа и статик ID.';
+  }
+
+  function renderSharedIdentityCard(identity) {
+    const staticId = identity && validStaticId(identity.staticId);
+    state.identityCard = identity && typeof identity.name === 'string' &&
+      staticId
+      ? {
+        name: identity.name.slice(0, 64),
+        staticId
+      }
+      : null;
+    sharedIdentityOverlay.hidden = !state.identityCard;
+    if (!state.identityCard) return;
+    document.getElementById('shared-identity-name').textContent =
+      state.identityCard.name;
+    document.getElementById('shared-identity-static-id').textContent =
+      state.identityCard.staticId || '--- ---';
+  }
+
   function setPhoneOpen(open) {
     if (!open) {
       closeMilitaryId();
@@ -158,6 +199,8 @@
       closeOfficialDocument();
       closePrisonerFile();
       closeQuickActions();
+      renderPlayerInteractionRequest(null);
+      renderSharedIdentityCard(null);
       appScreen.classList.remove('is-bank-app');
       shell.classList.remove('is-bank-app');
       state.activeApp = null;
@@ -1470,6 +1513,24 @@
         <small>${isCurrent ? 'Текущий ранг' : unlocked ? 'Открыт' : requirement}</small>
       </div>`;
     }).join('');
+    const activity = jobs.activity || {};
+    const activityInventory = activity.inventory || {};
+    const inventoryRows = Object.keys(activityInventory).map(function (itemId) {
+      const itemName = activity.inventoryLabels && activity.inventoryLabels[itemId] ||
+        itemId.replace(/_/g, ' ');
+      return `<li>${escapeHtml(itemName)} ×${Math.max(0, Number(activityInventory[itemId]) || 0)}</li>`;
+    }).join('');
+    const gearButtons = (Array.isArray(activity.gearShop) ? activity.gearShop : [])
+      .map(function (item) {
+        const unlocked = Number(profile.level) >= Number(item.level || 0);
+        return `<button class="button small" data-action="job-work-buy" data-item-id="${escapeHtml(item.id)}" type="button"${activity.atWorkplace && unlocked ? '' : ' disabled'}>
+          ${escapeHtml(item.name)} · ${formatMoney(item.price)}
+        </button>`;
+      }).join('');
+    const zoneButtons = (Array.isArray(activity.zones) ? activity.zones : [])
+      .map(function (zone, index) {
+        return `<button class="button small" data-action="job-work-waypoint" data-zone-index="${index}" type="button">GPS: ${escapeHtml(zone.name || `Зона ${index + 1}`)}</button>`;
+      }).join('');
 
     let actionMarkup = '';
     if (isOffer && selectedJob.id === 'courier') {
@@ -1511,6 +1572,51 @@
         <button class="button job-main-action" data-action="job-resign" type="button"${trucker.atDepot && !activeOrder ? '' : ' disabled'}>Уволиться</button>
         ${activeOrder ? '' : `<div class="job-open-orders"><p class="section-title">Заказы АЗС</p>
           ${orderCards || '<div class="empty-state">Открытых заказов пока нет.</div>'}</div>`}`;
+    } else if (currentJob && activity.mode) {
+      const route = activity.route || {};
+      let workControls = '';
+      if (activity.mode === 'route') {
+        const routeDescription = route.active
+          ? `Маршрут ${Number(route.step) || 1}/${Number(route.total) || 1}; следующая точка — ${escapeHtml(route.stopName || 'по GPS')}.`
+          : 'Начни маршрут у работодателя. Для заданий на маршруте понадобится транспорт.';
+        workControls = `<p class="card-subtitle">${routeDescription}</p>
+          ${route.active
+            ? `<button class="button primary" data-action="job-work-step" type="button">Выполнить задание на точке</button>`
+            : `<button class="button primary" data-action="job-work-start" type="button"${activity.atWorkplace ? '' : ' disabled'}>Начать маршрут</button>`}`;
+      } else if (activity.mode === 'collect') {
+        workControls = `<p class="card-subtitle">Собирай находки в отмеченных зонах, затем сдай их у приёмщика. На сбор действует серверный интервал.</p>
+          <div class="job-open-orders">${zoneButtons}</div>
+          <button class="button primary" data-action="job-work-collect" type="button">Собрать / поискать</button>
+          ${activity.market
+            ? `<button class="button" data-action="job-work-market" type="button">GPS к приёмщику</button>
+              <button class="button" data-action="job-work-sell" type="button"${activity.atMarket ? '' : ' disabled'}>Сдать всё собранное</button>`
+            : ''}`;
+      } else if (activity.mode === 'vendor') {
+        workControls = `<p class="card-subtitle">На складе ${Number(activity.servings) || 0} порций. Закупка: 500 ₽ за 5 порций; продажа: 300 ₽ за порцию.</p>
+          <button class="button" data-action="job-work-stock" type="button"${activity.atWorkplace ? '' : ' disabled'}>Закупить ингредиенты · 500 ₽</button>
+          <button class="button primary" data-action="job-work-serve" type="button"${activity.atWorkplace ? '' : ' disabled'}>Продать порцию</button>`;
+      }
+      const inventoryMarkup = inventoryRows
+        ? `<p class="section-title">Запасы профессии</p><ul class="job-work-inventory">${inventoryRows}</ul>`
+        : '';
+      const gearMarkup = gearButtons
+        ? `<p class="section-title">Инструменты</p><div class="job-open-orders">${gearButtons}</div>`
+        : '';
+      const craftMarkup = selectedJob.id === 'mushroom-picker'
+        ? `<p class="card-subtitle">Рецепт: 2 лесных гриба + 1 отборный гриб → грибной экстракт.</p>
+          <button class="button small" data-action="job-work-craft" type="button"${activity.atWorkplace ? '' : ' disabled'}>Изготовить экстракт</button>`
+        : '';
+      workControls += `${inventoryMarkup}${gearMarkup}${craftMarkup}
+        <p class="card-subtitle">${activity.atWorkplace
+          ? 'Ты у работодателя.'
+          : 'Устроиться, купить снаряжение и уволиться можно у работодателя.'}</p>
+        <button class="button job-main-action" data-action="job-resign" type="button"${activity.atWorkplace && !route.active ? '' : ' disabled'}>Уволиться</button>`;
+      actionMarkup = workControls;
+    } else if (isApplication && !['courier', 'fuel-trucker'].includes(selectedJob.id) &&
+        jobs.application && jobs.application.atEmployer) {
+      actionMarkup = `<p class="card-subtitle">Работодатель рядом. Можно оформить трудоустройство.</p>
+        <button class="button primary job-main-action" data-action="job-hire" data-job-id="${escapeHtml(selectedJob.id)}" type="button">Оформиться</button>
+        <button class="button job-main-action" data-action="job-cancel-application" type="button">Отозвать отклик</button>`;
     } else if (isApplication) {
       actionMarkup = `<p class="card-subtitle">Отклик принят. Доберись до работодателя по GPS, чтобы начать смену.</p>
         <button class="button job-main-action" data-action="job-cancel-application" type="button">Отозвать отклик</button>`;
@@ -1535,6 +1641,7 @@
       <section class="job-shift-card">
         ${currentJob ? '<div class="job-shift-state">Ты работаешь в этой профессии</div>' : ''}
         <p class="job-description">${escapeHtml(selectedJob.description)}</p>
+        ${selectedJob.salary ? `<p class="card-subtitle">${escapeHtml(selectedJob.salary)}</p>` : ''}
         <p class="job-xp-copy">За выполненное задание: ${xpReward} XP</p>
         ${actionMarkup}
       </section>
@@ -1627,17 +1734,7 @@
     event.stopPropagation();
     suppressHomeClick = false;
   }, true);
-  homeDock.addEventListener('click', function (event) {
-    const button = event.target.closest('[data-home-action]');
-    if (!button) return;
-    if (button.dataset.homeAction === 'quick') {
-      openQuickActions();
-    } else if (button.dataset.homeAction === 'vehicle') {
-      sendAction('starter-vehicle', {});
-    } else if (button.dataset.homeAction === 'lock') {
-      lockPhone();
-    }
-  });
+  homeQuickActionsButton.addEventListener('click', openQuickActions);
   quickActionsOverlay.addEventListener('click', function (event) {
     if (event.target === quickActionsOverlay || event.target.closest('[data-close-quick-actions]')) {
       closeQuickActions();
@@ -1653,6 +1750,8 @@
     if (actionButton && actionButton.dataset.quickAction === 'vehicle') {
       closeQuickActions();
       sendAction('starter-vehicle', {});
+    } else if (actionButton && actionButton.dataset.quickAction === 'lock') {
+      lockPhone();
     }
   });
 
@@ -1723,6 +1822,21 @@
     });
     renderPassportShareRequest(null);
   });
+  playerInteractionRequestOverlay.addEventListener('click', function (event) {
+    const button = event.target.closest('[data-player-interaction-answer]');
+    if (!button || !state.playerInteractionRequest) return;
+    sendAction('player-interaction:answer', {
+      requestId: state.playerInteractionRequest.requestId,
+      accepted: button.dataset.playerInteractionAnswer === 'accept'
+    });
+    renderPlayerInteractionRequest(null);
+  });
+  sharedIdentityOverlay.addEventListener('click', function (event) {
+    if (event.target === sharedIdentityOverlay ||
+        event.target.closest('#shared-identity-close')) {
+      renderSharedIdentityCard(null);
+    }
+  });
   prisonerFileOverlay.addEventListener('click', function (event) {
     if (event.target === prisonerFileOverlay || event.target.closest('[data-close-prisoner-file]')) {
       closePrisonerFile();
@@ -1774,6 +1888,14 @@
       } else {
         sendAction('job-hire', { jobId });
       }
+      return;
+    }
+
+    if (action.indexOf('job-work-') === 0) {
+      sendAction(action, {
+        itemId: button.dataset.itemId,
+        zoneIndex: button.dataset.zoneIndex
+      });
       return;
     }
 
@@ -2078,6 +2200,12 @@
     setPassportShareRequest: function (request) {
       renderPassportShareRequest(request);
     },
+    setPlayerInteractionRequest: function (request) {
+      renderPlayerInteractionRequest(request);
+    },
+    showIdentityCard: function (identity) {
+      renderSharedIdentityCard(identity);
+    },
     showJobOffer: function (payload) {
       const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
       if (!data || typeof data !== 'object' || !data.jobs) return;
@@ -2125,6 +2253,7 @@
         officialDocumentSheet.innerHTML = officialDocumentHtml(selectedOfficialDocument);
       }
       renderPassportShareRequest(data.passportShareRequest);
+      renderPlayerInteractionRequest(data.playerInteractionRequest);
       refreshOpenPrisonerFile();
     },
     update: function (payload) {
@@ -2162,6 +2291,9 @@
       }
       if (data.passportShareRequest !== undefined) {
         renderPassportShareRequest(data.passportShareRequest);
+      }
+      if (data.playerInteractionRequest !== undefined) {
+        renderPlayerInteractionRequest(data.playerInteractionRequest);
       }
       if (data.vehiclePassportDisplay !== undefined) {
         state.vehiclePassportDisplay = data.vehiclePassportDisplay || null;

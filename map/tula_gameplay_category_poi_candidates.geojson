@@ -1,0 +1,646 @@
+{
+  "type": "FeatureCollection",
+  "name": "Tula generic gameplay category POI candidates",
+  "description": "Twenty-nine Tula-specific candidate points for generic service, business, and activity layers inspired by the category types on the RMRP reference map. These include three proposed 24/7 convenience stores, two fictional weapon shops, and three fuel stations. Three further category layers reuse G01/G09/G10; the separate Rosgvardia/FSVNG layer is A04 in the civic candidate GeoJSON. G04 is labeled УВД on the map; the runtime faction name remains МВД. No RMRP brand names or locations are copied; candidate sites are GIS planning markers, not runtime locations.",
+  "licence": "OSM reference anchors © OpenStreetMap contributors, ODbL 1.0; fictional candidate points are project proposals.",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "automotive_service",
+        "map_code": "B01",
+        "name": "Автосервис",
+        "function_layer_id": "automotive_service",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "mechanic_faction_unbound",
+        "candidate_zone": "Восточный сервисный коридор",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 244032753 tagged shop=car_repair; public service anchor only, not a confirmed in-game business.",
+        "source_osm_way_id": "244032753",
+        "source_osm_tags": "shop=car_repair",
+        "nearest_major_road_class": "tertiary",
+        "nearest_major_road_distance_m": 19.5
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.688401, 54.213959]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "contraband_vendor",
+        "map_code": "C01",
+        "name": "Нелегальный торговец",
+        "function_layer_id": "contraband_vendor",
+        "poi_category": "gameplay_activity_candidate",
+        "runtime_status": "planned_new_gameplay",
+        "candidate_zone": "Северо-западная периферийная зона",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional gameplay contact candidate near a secondary road; not an actual vendor, private address, or real-world activity location.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 148.9
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.5685, 54.21]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "vehicle_dealership",
+        "map_code": "B02",
+        "name": "Автосалон",
+        "function_layer_id": "vehicle_dealership",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "existing_dealership_system_unbound",
+        "candidate_zone": "Западный городской коридор",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 442728032 tagged shop=car; public vehicle-retail anchor only, not a confirmed in-game dealership.",
+        "source_osm_way_id": "442728032",
+        "source_osm_tags": "shop=car",
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 52.6
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.578926, 54.207145]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "cafe",
+        "map_code": "B03",
+        "name": "Кафе",
+        "function_layer_id": "cafe",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "generic_business_framework_unbound",
+        "candidate_zone": "Центрально-восточный городской коридор",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 244032200 tagged amenity=cafe; public hospitality anchor only, not a confirmed in-game venue.",
+        "source_osm_way_id": "244032200",
+        "source_osm_tags": "amenity=cafe",
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 54.4
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.625912, 54.202928]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "casino",
+        "map_code": "B04",
+        "name": "Казино",
+        "function_layer_id": "casino",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "planned_new_gameplay",
+        "candidate_zone": "Центральный городской кластер",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional entertainment-site candidate in the central area; no real casino or venue is asserted.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 19.0
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.615, 54.205]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "private_security",
+        "map_code": "B05",
+        "name": "Частная охрана",
+        "function_layer_id": "private_security",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "planned_new_gameplay",
+        "candidate_zone": "Северо-восточный административный коридор",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional business-office candidate near a primary road; not a real security company or public agency.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 137.0
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.644, 54.214]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "driving_school",
+        "map_code": "B06",
+        "name": "Автошкола",
+        "function_layer_id": "driving_school",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "planned_new_gameplay",
+        "candidate_zone": "Юго-западный городской коридор",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional education-service candidate near a tertiary road; no real driving school is asserted.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "tertiary",
+        "nearest_major_road_distance_m": 126.4
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.604, 54.1865]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "family_operation",
+        "map_code": "C02",
+        "name": "Точка семейных контрактов",
+        "function_layer_id": "family_operation",
+        "poi_category": "gameplay_activity_candidate",
+        "runtime_status": "organization_framework_exists_heist_gameplay_unbound",
+        "candidate_zone": "Юго-западная периферийная зона",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional mission-start candidate for future group gameplay; not an actual organization location or real-world target.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "tertiary",
+        "nearest_major_road_distance_m": 62.6
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.566, 54.19]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "faction_operation",
+        "map_code": "C03",
+        "name": "Точка фракционных контрактов",
+        "function_layer_id": "faction_operation",
+        "poi_category": "gameplay_activity_candidate",
+        "runtime_status": "organization_framework_exists_heist_gameplay_unbound",
+        "candidate_zone": "Восточный логистический коридор",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional mission-start candidate for future faction gameplay; not an actual organization location or real-world target.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 193.5
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.6725, 54.2055]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "pawnshop",
+        "map_code": "B07",
+        "name": "Ломбард",
+        "function_layer_id": "pawnshop",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "planned_new_gameplay",
+        "candidate_zone": "Западный городской коридор",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional retail-service candidate near a tertiary road; no real pawnshop is asserted.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "tertiary",
+        "nearest_major_road_distance_m": 143.3
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.589, 54.2]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "fuel_station",
+        "map_code": "B08",
+        "name": "АЗС",
+        "function_layer_id": "fuel_station",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "existing_fuel_system_unbound",
+        "candidate_zone": "Восточный топливный коридор",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 124228910 tagged amenity=fuel; used as a generic fuel-site anchor, without copying its brand or name.",
+        "source_osm_way_id": "124228910",
+        "source_osm_tags": "amenity=fuel",
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 19.0
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.682096, 54.195883]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "anonymous_contact",
+        "map_code": "C04",
+        "name": "Анонимный контакт",
+        "function_layer_id": "anonymous_contact",
+        "poi_category": "gameplay_activity_candidate",
+        "runtime_status": "planned_new_gameplay",
+        "candidate_zone": "Северо-западный промышленный коридор",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional contact point near a secondary road; not a real person, private address, or actual meeting place.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 15.5
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.581, 54.225]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "media_office",
+        "map_code": "B09",
+        "name": "Редакция / медиацентр",
+        "function_layer_id": "media_office",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "planned_new_gameplay",
+        "candidate_zone": "Центрально-южный городской коридор",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional media-office candidate near a primary road; no real media outlet or office is asserted.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 70.8
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.62, 54.19]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "robbery_target",
+        "map_code": "C05",
+        "name": "Сценарная точка ограбления",
+        "function_layer_id": "robbery_target",
+        "poi_category": "gameplay_activity_candidate",
+        "runtime_status": "planned_new_gameplay",
+        "candidate_zone": "Восточная торговая зона",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 200503556 tagged shop=convenience; public retail anchor used only as a fictional gameplay-target candidate, not as a real crime location.",
+        "source_osm_way_id": "200503556",
+        "source_osm_tags": "shop=convenience",
+        "nearest_major_road_class": "tertiary",
+        "nearest_major_road_distance_m": 21.3
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.694231, 54.211068]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "parking_impound",
+        "map_code": "B10",
+        "name": "Парковка / штрафстоянка",
+        "function_layer_id": "parking_impound",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "existing_parking_system_unbound",
+        "candidate_zone": "Центрально-восточная транспортная зона",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 542210994 tagged amenity=parking; access/impound gameplay is not implied by the public parking feature.",
+        "source_osm_way_id": "542210994",
+        "source_osm_tags": "amenity=parking",
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 49.5
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.6226, 54.236905]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "helipad",
+        "map_code": "B11",
+        "name": "Вертолётная площадка",
+        "function_layer_id": "helipad",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "planned_new_gameplay",
+        "candidate_zone": "Юго-восточный транспортный коридор",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional transport-site candidate near a primary road; no real helipad is asserted.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 167.8
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.649, 54.185]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "business_office",
+        "map_code": "B12",
+        "name": "Офисный центр",
+        "function_layer_id": "business_office",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "generic_business_framework_unbound",
+        "candidate_zone": "Северо-центральный городской коридор",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 355761420 tagged building=office; public building-type anchor only, not a confirmed in-game office.",
+        "source_osm_way_id": "355761420",
+        "source_osm_tags": "building=office",
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 23.2
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.621185, 54.211465]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "warehouse",
+        "map_code": "B13",
+        "name": "Склад",
+        "function_layer_id": "warehouse",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "planned_new_gameplay",
+        "candidate_zone": "Восточный складской кластер",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 269777234 tagged building=warehouse; public warehouse reference only, not a confirmed in-game storage facility.",
+        "source_osm_way_id": "269777234",
+        "source_osm_tags": "building=warehouse",
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 234.7
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.661432, 54.213252]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "convenience_store",
+        "map_code": "B14",
+        "name": "Магазин 24/7",
+        "function_layer_id": "convenience_store",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "generic_business_framework_unbound",
+        "candidate_zone": "Восточная городская зона",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 197678897 tagged shop=convenience; public retail anchor only. 24/7 is the proposed in-game business type, not verified real opening hours.",
+        "source_osm_way_id": "197678897",
+        "source_osm_tags": "shop=convenience",
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 216.0
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.695266, 54.183832]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "helicopter_customization",
+        "map_code": "B15",
+        "name": "Сервис вертолётов",
+        "function_layer_id": "helicopter_customization",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "planned_new_gameplay",
+        "candidate_zone": "Северо-восточный промышленный коридор",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional aircraft-service candidate near a tertiary road; aircraft ownership and customization gameplay are not implemented by this planning marker.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "tertiary",
+        "nearest_major_road_distance_m": 106.9
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.67, 54.216]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "premium_auto_customization",
+        "map_code": "B16",
+        "name": "Тюнинг-центр",
+        "function_layer_id": "premium_auto_customization",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "mechanic_faction_unbound",
+        "candidate_zone": "Восточный сервисный коридор",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 255458292 tagged shop=car_repair; generic workshop anchor only, not a confirmed tuning facility.",
+        "source_osm_way_id": "255458292",
+        "source_osm_tags": "shop=car_repair",
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 163.6
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.672829, 54.194602]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "car_wash",
+        "map_code": "B17",
+        "name": "Автомойка",
+        "function_layer_id": "car_wash",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "existing_car_wash_system_unbound",
+        "candidate_zone": "Северо-центральный транспортный коридор",
+        "coordinate_quality": "approximate_OSM_anchor",
+        "placement_basis": "Centroid of OSM way 492770272 tagged amenity=car_wash; public service anchor only, not a confirmed in-game venue.",
+        "source_osm_way_id": "492770272",
+        "source_osm_tags": "amenity=car_wash",
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 32.3
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.625376, 54.220482]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "bar_club",
+        "map_code": "B18",
+        "name": "Бар / клуб",
+        "function_layer_id": "bar_club",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "generic_business_framework_unbound",
+        "candidate_zone": "Центральный городской коридор",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional hospitality candidate near a primary road; no real bar, club, or venue is asserted.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "primary",
+        "nearest_major_road_distance_m": 190.9
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.618, 54.2]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "convenience_store_northwest",
+        "map_code": "B19",
+        "name": "Магазин 24/7",
+        "function_layer_id": "convenience_store",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "generic_business_framework_unbound",
+        "candidate_zone": "Северо-западная жилая зона",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional 24/7 convenience-store candidate near a tertiary road; not a real shop, address, or verified opening-hours location.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "tertiary",
+        "nearest_major_road_distance_m": 69.7
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.592, 54.225]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "convenience_store_southwest",
+        "map_code": "B20",
+        "name": "Магазин 24/7",
+        "function_layer_id": "convenience_store",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "generic_business_framework_unbound",
+        "candidate_zone": "Юго-западная городская зона",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional 24/7 convenience-store candidate near a tertiary road; not a real shop, address, or verified opening-hours location.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "tertiary",
+        "nearest_major_road_distance_m": 69.9
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.594, 54.186]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "weapon_store_northwest",
+        "map_code": "B21",
+        "name": "Оружейный магазин",
+        "function_layer_id": "weapon_store",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "planned_new_gameplay",
+        "candidate_zone": "Западный въездной коридор",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional weapon-store candidate near a secondary road; no real weapons retailer, address, or facility is asserted.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 70.1
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.564, 54.207]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "weapon_store_southeast",
+        "map_code": "B22",
+        "name": "Оружейный магазин",
+        "function_layer_id": "weapon_store",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "planned_new_gameplay",
+        "candidate_zone": "Юго-восточный городской коридор",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional weapon-store candidate near a secondary road; no real weapons retailer, address, or facility is asserted.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 74.7
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.706, 54.172]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "fuel_station_west",
+        "map_code": "B23",
+        "name": "АЗС",
+        "function_layer_id": "fuel_station",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "existing_fuel_system_unbound",
+        "candidate_zone": "Западный городской въезд",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional fuel-site candidate near a tertiary road; no real station, brand, or address is asserted.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "tertiary",
+        "nearest_major_road_distance_m": 68.6
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.552, 54.205]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "fuel_station_southeast",
+        "map_code": "B24",
+        "name": "АЗС",
+        "function_layer_id": "fuel_station",
+        "poi_category": "commercial_service_candidate",
+        "runtime_status": "existing_fuel_system_unbound",
+        "candidate_zone": "Юго-восточный городской въезд",
+        "coordinate_quality": "conceptual_area_center",
+        "placement_basis": "Fictional fuel-site candidate near a secondary road; no real station, brand, or address is asserted.",
+        "source_osm_way_id": null,
+        "source_osm_tags": null,
+        "nearest_major_road_class": "secondary",
+        "nearest_major_road_distance_m": 75.4
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [37.704, 54.178]
+      }
+    }
+  ]
+}

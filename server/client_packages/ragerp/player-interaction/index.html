@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <title>Радиальное меню</title>
-  <link rel="stylesheet" href="style.css?v=20261130-01">
+  <link rel="stylesheet" href="style.css?v=20261130-02">
 </head>
 <body>
   <main class="interaction-overlay" id="interaction-overlay">
@@ -22,7 +22,28 @@
       <p class="wheel-hint">ВЫБОР МЫШЬЮ · 1–8 · ESC — ЗАКРЫТЬ</p>
       <button class="wheel-close" id="close-menu" type="button" aria-label="Закрыть меню">×</button>
     </section>
+    <section class="action-dialog-overlay" id="action-dialog-overlay" hidden>
+      <form class="action-dialog" id="action-dialog">
+        <h2 id="action-dialog-title">Действие</h2>
+        <label class="dialog-field" id="cash-field" hidden>
+          <span>Сумма наличных</span>
+          <input id="cash-amount" type="number" min="1" step="1" inputmode="numeric" autocomplete="off">
+        </label>
+        <label class="dialog-field" id="invite-field" hidden>
+          <span>Куда пригласить</span>
+          <select id="invite-scope">
+            <option value="faction">Во фракцию</option>
+            <option value="organization">В организацию</option>
+          </select>
+        </label>
+        <p class="dialog-error" id="dialog-error" aria-live="polite"></p>
+        <div class="dialog-actions">
+          <button class="dialog-submit" type="submit">Продолжить</button>
+          <button class="dialog-cancel" id="dialog-cancel" type="button">Отмена</button>
+        </div>
+      </form>
+    </section>
   </main>
-  <script src="app.js?v=20261130-01"></script>
+  <script src="app.js?v=20261130-02"></script>
 </body>
 </html>

@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1000" viewBox="0 0 1500 1000" role="img" aria-labelledby="title description">
+  <title id="title">Схематичный макет формы ВС РФ и размещения знаков</title>
+  <desc id="description">Две общие основы формы и четыре оригинальных эскиза подразделенческих нашивок.</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #1d2924; }
+      .title { font-size: 30px; font-weight: 700; }
+      .subtitle { font-size: 15px; fill: #52615a; }
+      .heading { font-size: 19px; font-weight: 700; }
+      .label { font-size: 14px; font-weight: 600; }
+      .small { font-size: 12px; fill: #58665f; }
+      .card { fill: #ffffff; stroke: #cbd4ce; stroke-width: 1.5; }
+      .service { --jacket: #173c2e; --pants: #123226; --cap: #102b21; }
+      .field { --jacket: #686b43; --pants: #585c39; --cap: #4b5032; }
+      .jacket { fill: var(--jacket); }
+      .pants { fill: var(--pants); }
+      .cap { fill: var(--cap); }
+      .seam { fill: none; stroke: #a9a88a; stroke-width: 2; }
+      .gold { fill: #d3b45e; }
+      .red { fill: #a43d35; }
+      .dark { fill: #18221e; }
+      .patchText { font-size: 11px; font-weight: 700; fill: #ffffff; text-anchor: middle; }
+      .unitTitle { font-size: 17px; font-weight: 700; }
+      .unitCode { font-size: 16px; font-weight: 700; fill: #f5f2e7; text-anchor: middle; }
+    </style>
+    <symbol id="uniform-front" viewBox="0 0 220 500">
+      <path class="cap" d="M73 43 Q110 10 147 43 L143 53 Q110 63 77 53 Z"/>
+      <path class="gold" d="M78 48 Q110 56 142 48 L141 53 Q110 62 79 53 Z"/>
+      <circle cx="110" cy="82" r="27" fill="#c99573"/>
+      <path class="cap" d="M81 75 Q110 59 139 75 L145 81 Q110 88 75 81 Z"/>
+      <path class="jacket" d="M78 111 L98 103 L122 103 L142 111 L166 130 L153 247 L145 272 L75 272 L67 247 L54 130 Z"/>
+      <path class="jacket" d="M59 126 L35 139 L28 226 L40 232 L70 163 Z"/>
+      <path class="jacket" d="M161 126 L185 139 L192 226 L180 232 L150 163 Z"/>
+      <path class="seam" d="M110 109 L110 268 M71 173 L97 173 M123 173 L149 173"/>
+      <rect x="76" y="161" width="25" height="31" rx="2" fill="#214a39" stroke="#71806b"/>
+      <rect x="119" y="161" width="25" height="31" rx="2" fill="#214a39" stroke="#71806b"/>
+      <rect x="89" y="111" width="32" height="9" rx="2" class="red"/>
+      <rect x="92" y="113" width="26" height="5" class="gold"/>
+      <rect x="50" y="157" width="17" height="22" rx="2" class="dark"/>
+      <rect x="51" y="158" width="15" height="4" fill="#f3f1e8"/>
+      <rect x="51" y="162" width="15" height="4" fill="#3153a3"/>
+      <rect x="51" y="166" width="15" height="4" fill="#b63f3f"/>
+      <path d="M166 157 h19 v24 h-19 z" fill="#34413a" stroke="#d7d1b3"/>
+      <rect x="167" y="158" width="17" height="22" rx="2" class="red"/>
+      <text x="175.5" y="172" class="patchText">ЗНАК</text>
+      <rect x="67" y="196" width="34" height="11" rx="2" fill="#292e27" stroke="#a64239"/>
+      <text x="84" y="204" font-size="5.6" font-weight="700" fill="#dfc56d" text-anchor="middle">ФАМИЛИЯ И.</text>
+      <path class="pants" d="M76 268 L145 268 L143 373 L135 440 L111 440 L105 333 L98 440 L74 440 L70 373 Z"/>
+      <path class="seam" d="M110 274 L110 362 M79 366 L101 366 M119 366 L140 366"/>
+      <path class="dark" d="M72 435 L104 435 L103 459 L61 459 Q60 447 72 435 Z"/>
+      <path class="dark" d="M113 435 L138 435 L158 454 Q161 459 153 459 L108 459 Z"/>
+      <path class="gold" d="M72 107 L98 103 L101 112 L77 119 Z M122 103 L142 107 L143 119 L119 112 Z"/>
+      <path class="red" d="M73 109 L98 105 L99 108 L76 115 Z M123 105 L141 109 L140 115 L121 108 Z"/>
+    </symbol>
+    <symbol id="uniform-back" viewBox="0 0 220 500">
+      <path class="cap" d="M73 43 Q110 10 147 43 L143 53 Q110 63 77 53 Z"/>
+      <path class="gold" d="M78 48 Q110 56 142 48 L141 53 Q110 62 79 53 Z"/>
+      <circle cx="110" cy="82" r="27" fill="#c99573"/>
+      <path class="cap" d="M81 75 Q110 59 139 75 L145 81 Q110 88 75 81 Z"/>
+      <path class="jacket" d="M78 111 L98 103 L122 103 L142 111 L166 130 L153 247 L145 272 L75 272 L67 247 L54 130 Z"/>
+      <path class="jacket" d="M59 126 L35 139 L28 226 L40 232 L70 163 Z"/>
+      <path class="jacket" d="M161 126 L185 139 L192 226 L180 232 L150 163 Z"/>
+      <path class="seam" d="M80 130 Q110 151 140 130 M74 247 L146 247"/>
+      <path d="M50 157 h17 v24 h-17 z" fill="#34413a" stroke="#d7d1b3"/>
+      <rect x="51" y="158" width="15" height="22" rx="2" class="red"/>
+      <text x="58.5" y="172" class="patchText">ЗНАК</text>
+      <rect x="166" y="157" width="19" height="23" rx="2" fill="#292e27"/>
+      <rect x="167" y="158" width="17" height="5" fill="#f3f1e8"/>
+      <rect x="167" y="163" width="17" height="6" fill="#3153a3"/>
+      <rect x="167" y="169" width="17" height="10" fill="#b63f3f"/>
+      <path class="pants" d="M76 268 L145 268 L143 373 L135 440 L111 440 L105 333 L98 440 L74 440 L70 373 Z"/>
+      <path class="seam" d="M110 274 L110 362"/>
+      <path class="dark" d="M72 435 L104 435 L103 459 L61 459 Q60 447 72 435 Z"/>
+      <path class="dark" d="M113 435 L138 435 L158 454 Q161 459 153 459 L108 459 Z"/>
+      <path class="gold" d="M72 107 L98 103 L101 112 L77 119 Z M122 103 L142 107 L143 119 L119 112 Z"/>
+      <path class="red" d="M73 109 L98 105 L99 108 L76 115 Z M123 105 L141 109 L140 115 L121 108 Z"/>
+    </symbol>
+  </defs>
+
+  <rect width="1500" height="1000" fill="#eef2ef"/>
+  <text x="40" y="52" class="title">ФОРМА ВС РФ — СХЕМА ПО РЕФЕРЕНСУ</text>
+  <text x="40" y="80" class="subtitle">Черновой векторный макет расположения элементов; это не готовая игровая модель или текстура.</text>
+
+  <rect x="35" y="110" width="700" height="845" rx="14" class="card"/>
+  <text x="60" y="148" class="heading">ОБЩАЯ ОСНОВА ФОРМЫ</text>
+  <text x="75" y="183" class="label">Служебная — тёмно-зелёная</text>
+  <text x="420" y="183" class="label">Полевая — оливковая</text>
+  <g class="service">
+    <use href="#uniform-front" x="78" y="205" width="150" height="341"/>
+    <use href="#uniform-back" x="228" y="205" width="150" height="341"/>
+  </g>
+  <g class="field">
+    <use href="#uniform-front" x="405" y="205" width="150" height="341"/>
+    <use href="#uniform-back" x="555" y="205" width="150" height="341"/>
+  </g>
+  <text x="125" y="565" class="small">Спереди</text>
+  <text x="275" y="565" class="small">Сзади</text>
+  <text x="455" y="565" class="small">Спереди</text>
+  <text x="605" y="565" class="small">Сзади</text>
+  <line x1="60" y1="600" x2="710" y2="600" stroke="#d4ddd7"/>
+  <text x="60" y="638" class="label">Погоны — по званию • основа одинаковая для 4 подразделений</text>
+  <text x="60" y="668" class="small">На рукаве: шеврон подразделения и отдельный флаговый знак.</text>
+  <text x="60" y="694" class="small">На груди: лента ВС РФ и именная лента справа над карманом.</text>
+  <text x="60" y="720" class="small">Именная лента: оливковая основа, красный кант, золотые буквы.</text>
+  <text x="60" y="770" class="small">Показана схема размещения, без точной вышивки и официальных эмблем.</text>
+  <text x="60" y="795" class="small">Мужскую/женскую посадку и детали нужно отдельно проверить на игровых моделях.</text>
+
+  <rect x="765" y="110" width="700" height="845" rx="14" class="card"/>
+  <text x="790" y="148" class="heading">ЭСКИЗЫ МЕСТА ПОД ШЕВРОНЫ</text>
+  <text x="790" y="176" class="subtitle">Четыре подразделения • общая форма • меняется рукавная нашивка</text>
+
+  <g transform="translate(790 205)">
+    <rect width="310" height="300" rx="12" fill="#f8faf8" stroke="#d5ddd7"/>
+    <text x="18" y="34" class="unitTitle">Военная полиция</text>
+    <path d="M35 79 Q105 58 175 79 L164 179 Q105 218 46 179 Z" fill="#232b29" stroke="#b53f38" stroke-width="8"/>
+    <path d="M51 92 Q105 76 159 92 L151 167 Q105 195 59 167 Z" fill="#444a45"/>
+    <text x="105" y="137" class="unitCode">ВП</text>
+    <text x="190" y="105" class="small">На рукаве</text>
+    <text x="190" y="126" class="small">Отдельный знак</text>
+    <text x="18" y="252" class="small">Черновая форма знака;</text>
+    <text x="18" y="273" class="small">не финальная эмблема.</text>
+  </g>
+  <g transform="translate(1120 205)">
+    <rect width="310" height="300" rx="12" fill="#f8faf8" stroke="#d5ddd7"/>
+    <text x="18" y="34" class="unitTitle">Военный комиссариат</text>
+    <circle cx="105" cy="135" r="67" fill="#8e332f" stroke="#d5b75a" stroke-width="8"/>
+    <circle cx="105" cy="135" r="48" fill="#6a2928" stroke="#e2c36a" stroke-width="3"/>
+    <text x="105" y="142" class="unitCode">ВК</text>
+    <text x="190" y="105" class="small">На рукаве</text>
+    <text x="190" y="126" class="small">Отдельный знак</text>
+    <text x="18" y="252" class="small">Черновая форма знака;</text>
+    <text x="18" y="273" class="small">не финальная эмблема.</text>
+  </g>
+  <g transform="translate(790 530)">
+    <rect width="310" height="300" rx="12" fill="#f8faf8" stroke="#d5ddd7"/>
+    <text x="18" y="34" class="unitTitle">ВДВ</text>
+    <path d="M105 67 L169 105 L158 184 Q105 211 52 184 L41 105 Z" fill="#204b83" stroke="#d8c05c" stroke-width="7"/>
+    <path d="M68 113 Q105 78 142 113 M105 96 L105 155 M78 113 L105 155 L132 113" fill="none" stroke="#f4f1df" stroke-width="7"/>
+    <text x="105" y="180" class="unitCode">ВДВ</text>
+    <text x="190" y="105" class="small">На рукаве</text>
+    <text x="190" y="126" class="small">Отдельный знак</text>
+    <text x="18" y="252" class="small">Черновая форма знака;</text>
+    <text x="18" y="273" class="small">не финальная эмблема.</text>
+  </g>
+  <g transform="translate(1120 530)">
+    <rect width="310" height="300" rx="12" fill="#f8faf8" stroke="#d5ddd7"/>
+    <text x="18" y="34" class="unitTitle">Медицинская служба</text>
+    <path d="M105 66 L169 102 L158 181 Q105 210 52 181 L41 102 Z" fill="#343a37" stroke="#a83c36" stroke-width="8"/>
+    <path d="M94 91 h22 v25 h25 v22 h-25 v25 h-22 v-25 h-25 v-22 h25 z" fill="#eee9dc"/>
+    <text x="190" y="105" class="small">На рукаве</text>
+    <text x="190" y="126" class="small">Отдельный знак</text>
+    <text x="18" y="252" class="small">Черновая форма знака;</text>
+    <text x="18" y="273" class="small">не финальная эмблема.</text>
+  </g>
+
+  <text x="790" y="882" class="small">Эскизы оригинальные и условные, сделаны только для согласования размещения.</text>
+  <text x="790" y="906" class="small">Финальные знаки, текстуры, drawable/texture и RAGE:MP-пакет ещё не созданы.</text>
+</svg>

@@ -7,20 +7,35 @@ const JOB_CATALOG = Object.freeze([
     id: 'cash-collector',
     title: 'Инкассация Сбербанка',
     description: 'Перевозка денежных средств между отделениями и банкоматами.',
-    available: false,
-    ranks: Object.freeze([])
+    salary: 'Ориентир: 12–20 тыс. ₽/ч.',
+    available: true,
+    ranks: Object.freeze([
+      Object.freeze({ level: 0, title: 'Инкассатор-стажёр' }),
+      Object.freeze({ level: 5, title: 'Опытный инкассатор' }),
+      Object.freeze({ level: 10, title: 'Старший инкассатор' }),
+      Object.freeze({ level: 20, title: 'Инкассатор-мастер' })
+    ])
   }),
   Object.freeze({
     id: 'waste-collector',
     title: 'МосМусор',
     description: 'Сбор и вывоз отходов по городским маршрутам.',
-    available: false,
-    ranks: Object.freeze([])
+    salary: 'Ориентир: 14–22 тыс. ₽/ч.',
+    available: true,
+    ranks: Object.freeze([
+      Object.freeze({ level: 0, title: 'Сотрудник службы' }),
+      Object.freeze({ level: 5, title: 'Специалист по утилизации' }),
+      Object.freeze({ level: 10, title: 'Эксперт по утилизации' }),
+      Object.freeze({ level: 20, title: 'Мастер санитарной очистки' }),
+      Object.freeze({ level: 30, title: 'Ветеран службы' }),
+      Object.freeze({ level: 40, title: 'Ведущий специалист' })
+    ])
   }),
   Object.freeze({
     id: 'courier',
     title: 'Курьеры',
     description: 'Доставляй заказы по городу пешком у точки передачи. Используй личный транспорт.',
+    salary: '600 ₽ за доставку; не чаще одного раза в 2 минуты.',
     available: true,
     ranks: Object.freeze([
       Object.freeze({ level: 0, title: 'Курьер-стажёр' }),
@@ -32,14 +47,22 @@ const JOB_CATALOG = Object.freeze([
   Object.freeze({
     id: 'driver',
     title: 'Водители',
-    description: 'Пассажирские и городские перевозки.',
-    available: false,
-    ranks: Object.freeze([])
+    description: 'Выполняй городские маршруты на служебной технике, автобусе и грузовике.',
+    salary: 'Ориентир: 15–24 тыс. ₽/ч.',
+    available: true,
+    ranks: Object.freeze([
+      Object.freeze({ level: 0, title: 'Водитель уборочной машины' }),
+      Object.freeze({ level: 5, title: 'Водитель пригородного автобуса' }),
+      Object.freeze({ level: 10, title: 'Водитель грузовика' }),
+      Object.freeze({ level: 15, title: 'Водитель автобуса' }),
+      Object.freeze({ level: 25, title: 'Водитель электробуса' })
+    ])
   }),
   Object.freeze({
     id: 'fuel-trucker',
     title: 'Дальнобойщики',
     description: 'Доставляй топливо от базы до заправок по заказам владельцев АЗС.',
+    salary: '10 000 ₽ за доставленный заказ АЗС.',
     available: true,
     ranks: Object.freeze([
       Object.freeze({ level: 0, title: 'Дальнобойщик-стажёр' }),
@@ -50,24 +73,103 @@ const JOB_CATALOG = Object.freeze([
   }),
   Object.freeze({
     id: 'fishing',
-    title: 'Рыбалка',
-    description: 'Лови рыбу и сдавай улов.',
-    available: false,
-    ranks: Object.freeze([])
+    title: 'Рыбак',
+    description: 'Лови рыбу на оборудованных береговых точках, улучшай снасти и продавай улов.',
+    salary: 'Ориентир: 8–18 тыс. ₽/ч.',
+    available: true,
+    ranks: Object.freeze([
+      Object.freeze({ level: 0, title: 'Рыбак-любитель' }),
+      Object.freeze({ level: 5, title: 'Опытный рыбак' }),
+      Object.freeze({ level: 10, title: 'Рыбак-профессионал' }),
+      Object.freeze({ level: 20, title: 'Мастер рыбалки' })
+    ])
   }),
   Object.freeze({
     id: 'prospector',
     title: 'Кладоискатель',
-    description: 'Ищи полезные находки в разных районах города.',
-    available: false,
-    ranks: Object.freeze([])
+    description: 'Ищи тайники с металлоискателем, используй лопату и сдавай находки.',
+    salary: 'Ориентир: 10–20 тыс. ₽/ч.',
+    available: true,
+    ranks: Object.freeze([
+      Object.freeze({ level: 0, title: 'Начинающий кладоискатель' }),
+      Object.freeze({ level: 5, title: 'Искатель' }),
+      Object.freeze({ level: 10, title: 'Опытный кладоискатель' }),
+      Object.freeze({ level: 15, title: 'Профессионал' }),
+      Object.freeze({ level: 20, title: 'Мастер поиска' })
+    ])
   }),
   Object.freeze({
     id: 'mushroom-picker',
     title: 'Грибник',
-    description: 'Собирай грибы и сдавай их на городском рынке.',
-    available: false,
-    ranks: Object.freeze([])
+    description: 'Собирай грибы в лесных зонах, улучшай нож и сдавай урожай.',
+    salary: 'Ориентир: 5–15 тыс. ₽/ч.',
+    available: true,
+    ranks: Object.freeze([
+      Object.freeze({ level: 0, title: 'Начинающий грибник' }),
+      Object.freeze({ level: 5, title: 'Любитель тихой охоты' }),
+      Object.freeze({ level: 10, title: 'Опытный грибник' }),
+      Object.freeze({ level: 15, title: 'Знаток леса' }),
+      Object.freeze({ level: 20, title: 'Профессионал' }),
+      Object.freeze({ level: 25, title: 'Мастер грибного дела' }),
+      Object.freeze({ level: 30, title: 'Лесной эксперт' })
+    ])
+  }),
+  Object.freeze({
+    id: 'sweeper',
+    title: 'Дорожная служба',
+    description: 'Пройди маршрут уборочной машины и очисти городские участки.',
+    salary: 'Ориентир: 14–18 тыс. ₽/ч.',
+    available: true,
+    ranks: Object.freeze([
+      Object.freeze({ level: 0, title: 'Водитель поливомойки' }),
+      Object.freeze({ level: 5, title: 'Старший водитель' }),
+      Object.freeze({ level: 10, title: 'Оператор вакуумной машины' }),
+      Object.freeze({ level: 15, title: 'Оператор тяжёлой машины' })
+    ])
+  }),
+  Object.freeze({
+    id: 'mechanic',
+    title: 'Механик и эвакуаторщик',
+    description: 'Выполняй технические и эвакуационные выезды по адресам города.',
+    salary: '700 ₽ за ремонтный вызов; 1 200 ₽ за доставленный эвакуатором автомобиль.',
+    available: true,
+    ranks: Object.freeze([
+      Object.freeze({ level: 0, title: 'Механик' }),
+      Object.freeze({ level: 5, title: 'Эвакуаторщик' }),
+      Object.freeze({ level: 15, title: 'Мастер службы' })
+    ])
+  }),
+  Object.freeze({
+    id: 'diver',
+    title: 'Дайвер',
+    description: 'Ищи затонувшие тайники и сдавай найденное снаряжение и ценности.',
+    salary: 'Около 1 500 ₽ за тайник; целевой доход 13–18 тыс. ₽/ч.',
+    available: true,
+    ranks: Object.freeze([
+      Object.freeze({ level: 0, title: 'Интродайвер' }),
+      Object.freeze({ level: 5, title: 'Дайвер' }),
+      Object.freeze({ level: 15, title: 'Ихтиандр' })
+    ])
+  }),
+  Object.freeze({
+    id: 'clown',
+    title: 'Клоун',
+    description: 'Выступай в городских точках и получай оплату за завершённое представление.',
+    salary: '500 ₽ за выступление, с ограничением частоты.',
+    available: true,
+    ranks: Object.freeze([
+      Object.freeze({ level: 0, title: 'Уличный артист' })
+    ])
+  }),
+  Object.freeze({
+    id: 'shawarma',
+    title: 'Шаурмейстер',
+    description: 'Закупай продукты, готовь порции и продавай их посетителям фургона.',
+    salary: 'Около 200 ₽ чистой прибыли с проданной порции.',
+    available: true,
+    ranks: Object.freeze([
+      Object.freeze({ level: 0, title: 'Шаурмейстер' })
+    ])
   })
 ]);
 
@@ -168,6 +270,7 @@ function publicCatalog(character, multiplier) {
     id: job.id,
     title: job.title,
     description: job.description,
+    salary: job.salary || '',
     available: job.available,
     ranks: job.ranks,
     profile: progressFor(character, job.id),

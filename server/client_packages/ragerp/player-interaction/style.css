@@ -36,6 +36,86 @@ button {
   background: radial-gradient(circle, rgba(9, 15, 13, 0.3), rgba(4, 7, 7, 0.72));
 }
 
+.action-dialog-overlay[hidden],
+.dialog-field[hidden] {
+  display: none;
+}
+
+.action-dialog-overlay {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(3, 7, 6, 0.78);
+}
+
+.action-dialog {
+  width: min(360px, 88vw);
+  padding: 24px;
+  border: 1px solid rgba(201, 243, 107, 0.38);
+  border-radius: 18px;
+  background: #111a16;
+  box-shadow: 0 18px 56px rgba(0, 0, 0, 0.6);
+}
+
+.action-dialog h2 {
+  margin: 0 0 20px;
+  font-size: 17px;
+  text-align: center;
+}
+
+.dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.dialog-field input,
+.dialog-field select {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  background: #1a2620;
+  color: var(--text);
+  font: inherit;
+}
+
+.dialog-error {
+  min-height: 16px;
+  margin: 10px 0 0;
+  color: #ff9a8f;
+  font-size: 11px;
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.dialog-actions button {
+  min-height: 38px;
+  flex: 1;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: #202b25;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dialog-actions .dialog-submit {
+  border-color: rgba(201, 243, 107, 0.54);
+  background: #34452e;
+  color: var(--accent);
+}
+
 .interaction-wheel {
   position: relative;
   width: min(560px, 88vw, 78vh);

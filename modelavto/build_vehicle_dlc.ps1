@@ -12,13 +12,13 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $vehicleConfigurations = @{
   vaz2106 = @{
     ModelName = 'ragerp_vaz2106'
-    HandlingId = 'vaz2106'
+    HandlingId = 'EMPEROR'
     DeviceName = 'dlc_vaz2106'
     DisplayName = 'VAZ-2106'
   }
   vaz2114 = @{
     ModelName = 'ragerp_vaz2114'
-    HandlingId = 'vaz2114'
+    HandlingId = 'PANTO'
     DeviceName = 'dlc_vaz2114'
     DisplayName = 'VAZ-2114 Samara'
   }
@@ -33,7 +33,6 @@ $assetDirectory = Join-Path $PSScriptRoot "$VehicleId\stream"
 $serverPackages = Join-Path $projectRoot "server\client_packages\game_resources\dlcpacks\$VehicleId"
 $serverDlc = Join-Path $serverPackages 'dlc.rpf'
 $vehiclesMeta = Join-Path $serverPackages 'vehicles.meta'
-$handlingMeta = Join-Path $serverPackages 'handling.meta'
 $assetFiles = @("$modelName.yft", "${modelName}_hi.yft", "$modelName.ytd")
 $timestamp = [DateTime]::Now.ToString('dd/MM/yyyy HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
 
@@ -50,7 +49,7 @@ if (-not (Test-Path -LiteralPath $CodeWalkerCorePath -PathType Leaf)) {
 }
 foreach ($requiredFile in (($assetFiles | ForEach-Object {
   Join-Path $assetDirectory $_
-}) + @($vehiclesMeta, $handlingMeta))) {
+}) + @($vehiclesMeta))) {
   if (-not (Test-Path -LiteralPath $requiredFile -PathType Leaf)) {
     throw "Required $($vehicleConfiguration.DisplayName) file is missing: $requiredFile"
   }
@@ -67,13 +66,6 @@ if (-not $modelNode -or $modelNode.InnerText -ne $modelName -or
     -not $handlingNode -or $handlingNode.InnerText -ne $handlingId) {
   throw "vehicles.meta must define model $modelName and handling entry $handlingId."
 }
-$handlingDocument = New-Object System.Xml.XmlDocument
-$handlingDocument.Load($handlingMeta)
-$handlingNode = $handlingDocument.SelectSingleNode('/CHandlingDataMgr/HandlingData/Item/handlingName')
-if (-not $handlingNode -or $handlingNode.InnerText -ne $handlingId) {
-  throw "handling.meta must define the $handlingId CHandlingData entry."
-}
-
 $nugetRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($NugetPackagesPath)
 $sharpDxPath = Join-Path $nugetRoot 'sharpdx\4.2.0\lib\netstandard1.1\SharpDX.dll'
 $sharpDxMathPath = Join-Path $nugetRoot 'sharpdx.mathematics\4.2.0\lib\netstandard1.1\SharpDX.Mathematics.dll'
@@ -84,6 +76,20 @@ foreach ($dependency in @($sharpDxPath, $sharpDxMathPath)) {
   Add-Type -Path $dependency
 }
 Add-Type -Path $CodeWalkerCorePath
+
+foreach ($assetFile in @("$modelName.yft", "${modelName}_hi.yft")) {
+  $assetPath = Join-Path $assetDirectory $assetFile
+  $expectedFragmentName = "pack:/$([System.IO.Path]::GetFileNameWithoutExtension($assetFile))"
+  $yft = New-Object CodeWalker.GameFiles.YftFile
+  $yft.Load([System.IO.File]::ReadAllBytes($assetPath))
+  if (-not $yft.Fragment -or
+      $yft.Fragment.Name -ne $expectedFragmentName -or
+      -not $yft.Fragment.Drawable -or
+      -not $yft.Fragment.PhysicsLODGroup) {
+    $actualFragmentName = if ($yft.Fragment) { $yft.Fragment.Name } else { '<missing>' }
+    throw "YFT file $assetFile must contain fragment $expectedFragmentName with drawable and physics data; got $actualFragmentName."
+  }
+}
 
 $temporaryDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("$VehicleId-dlc-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temporaryDirectory | Out-Null
@@ -105,13 +111,6 @@ $contentXml = @"
       <persistent value="true" />
     </Item>
     <Item>
-      <filename>${contentDeviceName}:/common/data/handling.meta</filename>
-      <fileType>HANDLING_FILE</fileType>
-      <overlay value="true" />
-      <disabled value="true" />
-      <persistent value="true" />
-    </Item>
-    <Item>
       <filename>${contentDeviceName}:/%PLATFORM%/levels/gta5/vehicles.rpf</filename>
       <fileType>RPF_FILE</fileType>
       <overlay value="true" />
@@ -127,7 +126,6 @@ $contentXml = @"
       <filesToDisable />
       <filesToEnable>
         <Item>${contentDeviceName}:/common/data/vehicles.meta</Item>
-        <Item>${contentDeviceName}:/common/data/handling.meta</Item>
         <Item>${contentDeviceName}:/%PLATFORM%/levels/gta5/vehicles.rpf</Item>
       </filesToEnable>
       <txdToLoad />
@@ -179,9 +177,6 @@ try {
   [void][CodeWalker.GameFiles.RpfFile]::CreateFile(
     $data, 'vehicles.meta', [System.IO.File]::ReadAllBytes($vehiclesMeta)
   )
-  [void][CodeWalker.GameFiles.RpfFile]::CreateFile(
-    $data, 'handling.meta', [System.IO.File]::ReadAllBytes($handlingMeta)
-  )
 
   $x64 = [CodeWalker.GameFiles.RpfFile]::CreateDirectory($rootArchive.Root, 'x64')
   $levels = [CodeWalker.GameFiles.RpfFile]::CreateDirectory($x64, 'levels')
@@ -197,7 +192,7 @@ try {
 
   $probe = New-Object -TypeName CodeWalker.GameFiles.RpfFile -ArgumentList @($temporaryDlc, 'dlc.rpf')
   $probe.ScanStructure({ param($status) }, { param($error) throw $error })
-  foreach ($expectedEntry in @('content.xml', 'setup2.xml', 'vehicles.meta', 'handling.meta')) {
+  foreach ($expectedEntry in @('content.xml', 'setup2.xml', 'vehicles.meta')) {
     if (-not ($probe.AllEntries | Where-Object { $_.NameLower -eq $expectedEntry })) {
       throw "The generated DLC is missing $expectedEntry."
     }
@@ -207,7 +202,6 @@ try {
     Select-Object -First 1
   $contentText = [System.Text.Encoding]::UTF8.GetString($probe.ExtractFile($contentEntry))
   if ($contentText -notmatch 'VEHICLE_METADATA_FILE' -or
-      $contentText -notmatch 'HANDLING_FILE' -or
       $contentText -notmatch 'CONTENTS_DLC_VEHICLE_DATA' -or
       $contentText -notmatch [regex]::Escape($changeSetName) -or
       $contentText -notmatch [regex]::Escape("${contentDeviceName}:")) {

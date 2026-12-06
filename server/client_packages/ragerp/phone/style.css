@@ -242,10 +242,26 @@ button { color: inherit; }
 }
 
 .home-time-copy > span { display: inline-block; max-width: 175px; overflow: hidden; margin-top: 5px; color: rgba(225,234,248,.72); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.home-clock-widget { position: relative; display: grid; width: 68px; height: 68px; flex: none; place-items: center; border: 1px solid rgba(197,175,255,.72); border-radius: 50%; background: radial-gradient(circle at 35% 30%,rgba(196,170,255,.34),rgba(67,66,133,.18) 58%,rgba(16,25,55,.38)); box-shadow: 0 0 22px rgba(133,92,233,.28),inset 0 0 16px rgba(161,136,255,.16); }
-.home-clock-widget::before { position: absolute; inset: -5px; border: 1px dotted rgba(199,131,255,.55); border-radius: 50%; content: ""; }
-.home-clock-widget::after { position: absolute; top: 17px; left: 50%; width: 2px; height: 18px; border-radius: 2px; background: #f0e9ff; content: ""; transform: rotate(0deg); transform-origin: bottom; }
-.home-clock-widget span { position: absolute; top: 50%; left: 50%; width: 19px; height: 2px; border-radius: 2px; background: #f0e9ff; transform: translateY(-50%); }
+.home-quick-button {
+  display: flex;
+  width: 68px;
+  height: 68px;
+  flex: none;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  border: 1px solid rgba(197, 217, 255, .3);
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgba(103, 133, 186, .54), rgba(32, 48, 79, .58));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .24), inset 0 1px rgba(255,255,255,.13);
+  color: #f3f6ff;
+  cursor: pointer;
+}
+.home-quick-button > span { font-size: 30px; line-height: .8; }
+.home-quick-button small { color: rgba(238, 243, 255, .84); font-size: 9px; font-weight: 700; }
+.home-quick-button:hover { filter: brightness(1.12); transform: translateY(-1px); }
+.home-quick-button:focus-visible { outline: 2px solid #d3f67c; outline-offset: 3px; }
 
 .app-pages-viewport { min-height: 0; flex: 1; overflow: hidden; touch-action: pan-y; }
 .app-pages-rail { display: flex; width: 300%; height: 100%; transition: transform .28s cubic-bezier(.2,.8,.2,1); will-change: transform; }
@@ -331,9 +347,9 @@ button { color: inherit; }
   cursor: pointer;
 }
 .dock-icon { display: grid; width: 42px; height: 42px; place-items: center; border: 1px solid rgba(255,255,255,.17); border-radius: 13px; box-shadow: 0 5px 12px rgba(0,0,0,.25),inset 0 1px rgba(255,255,255,.16); font-size: 22px; }
-.dock-actions { background: linear-gradient(145deg,#65539c,#342c62); }
-.dock-vehicle { background: linear-gradient(145deg,#e85f56,#b73137); }
-.dock-lock { background: linear-gradient(145deg,#3b475c,#202838); }
+.dock-contacts { background: linear-gradient(145deg,#69baff,#3279dc); }
+.dock-messages { background: linear-gradient(145deg,#a8e567,#5d9c35); }
+.dock-gps { background: linear-gradient(145deg,#6fd9bb,#248a74); }
 .home-dock small { font-size: 10px; font-weight: 650; text-shadow: 0 1px 4px #000; }
 
 .home-page-indicator { display: flex; flex: none; justify-content: center; gap: 9px; padding: 9px 0 10px; }
@@ -1504,8 +1520,9 @@ button { color: inherit; }
   .home-screen { padding-top: 14px; }
   .home-date { min-height: 84px; margin-top: 3px; margin-bottom: 5px; }
   .home-date h1 { font-size: 45px; }
-  .home-clock-widget { width: 54px; height: 54px; }
-  .home-clock-widget::after { top: 13px; height: 15px; }
+  .home-quick-button { width: 54px; height: 54px; border-radius: 15px; }
+  .home-quick-button > span { font-size: 24px; }
+  .home-quick-button small { font-size: 8px; }
   .app-grid { gap: 6px 7px; }
   .app-icon > span { width: 49px; height: 49px; border-radius: 15px; }
   .app-icon small { font-size: 8px; }
@@ -1554,6 +1571,24 @@ button { color: inherit; }
 .passport-share-dialog p strong { color: #f0f3ed; }
 .passport-share-actions { display: flex; justify-content: center; gap: 8px; margin-top: 20px; }
 .passport-share-actions .button { min-width: 110px; }
+.player-interaction-request-overlay { position: fixed; z-index: 41; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(7,10,14,.68); }
+.player-interaction-request-dialog { width: min(390px,88vw); padding: 26px; border: 1px solid rgba(201,243,107,.32); border-radius: 18px; background: linear-gradient(145deg,#202a31,#131a20); box-shadow: 0 18px 55px rgba(0,0,0,.55); color: #f0f3ed; text-align: center; }
+.player-interaction-request-mark { display: grid; width: 52px; height: 52px; place-items: center; margin: 0 auto 13px; border: 1px solid rgba(201,243,107,.42); border-radius: 50%; color: var(--accent); font-size: 18px; font-weight: 800; }
+.player-interaction-request-dialog h2 { margin: 0 0 9px; font-size: 17px; }
+.player-interaction-request-dialog p { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.player-interaction-request-dialog p strong { color: #f0f3ed; }
+.player-interaction-request-actions { display: flex; justify-content: center; gap: 8px; margin-top: 20px; }
+.player-interaction-request-actions .button { min-width: 110px; }
+.shared-identity-overlay { position: fixed; z-index: 42; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(7,10,14,.58); }
+.shared-identity-card { position: relative; width: min(460px,88vw); padding: 34px 30px 28px; border: 5px double #8e7646; border-radius: 8px; background: repeating-linear-gradient(0deg,transparent 0 25px,rgba(116,94,58,.045) 26px),linear-gradient(145deg,#f5f0df,#e8dfc7); box-shadow: 0 18px 55px rgba(0,0,0,.55); color: #382f22; text-align: center; }
+.shared-identity-close { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border: 0; border-radius: 50%; background: rgba(83,67,42,.1); color: #493b28; cursor: pointer; font-size: 20px; }
+.shared-identity-emblem { display: grid; width: 54px; height: 54px; place-items: center; margin: 0 auto 10px; border: 3px double #9b824c; border-radius: 50%; color: #8d7440; font-size: 17px; font-weight: 800; }
+.shared-identity-card > p { margin: 0; color: #76613a; font-size: 10px; font-weight: 800; letter-spacing: .15em; }
+.shared-identity-card h2 { margin: 8px 0 22px; color: #4a3b24; font: 800 17px Georgia,"Times New Roman",serif; }
+.shared-identity-card dl { margin: 0; text-align: left; }
+.shared-identity-card dl div { display: grid; grid-template-columns: 35% 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid rgba(112,91,54,.25); }
+.shared-identity-card dt { color: #806b43; font-size: 11px; }
+.shared-identity-card dd { margin: 0; color: #30291f; font-size: 14px; font-weight: 750; overflow-wrap: anywhere; }
 
 @media (max-width: 620px) {
   .official-document-container[data-document="vehicle-passport"] { width: min(96vw,88vh); }
