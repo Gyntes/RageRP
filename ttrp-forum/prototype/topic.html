@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121212">
+  <meta name="description" content="Обсуждение на форуме TTRP-Тула.">
+  <title>Тема форума — TTRP-Тула</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body data-page="topic">
+  <div data-site-header></div>
+  <main class="page-wrap inner-page">
+    <nav class="breadcrumbs" aria-label="Хлебные крошки">
+      <a href="index.html">Главная</a><span>›</span><span data-topic-breadcrumb></span>
+    </nav>
+    <section class="content-section">
+      <div class="eyebrow" data-topic-category></div>
+      <h1 class="topic-page-title" data-topic-title></h1>
+      <p class="page-error" data-page-error role="alert" hidden></p>
+      <div class="topic-posts" data-topic-posts></div>
+      <form class="reply-form" data-reply-form>
+        <label for="reply-message">Ваш ответ</label>
+        <textarea id="reply-message" name="reply" rows="5" placeholder="Напишите сообщение..."></textarea>
+        <div class="reply-actions"><span class="muted-label" data-reply-hint></span><button class="button button-primary" type="submit">Отправить</button></div>
+      </form>
+    </section>
+  </main>
+  <div data-site-footer></div>
+</body>
+</html>

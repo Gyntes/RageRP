@@ -1,0 +1,16 @@
+{
+  "name": "ttrp-forum",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone community forum for TTRP-Tula",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10"
+  }
+}

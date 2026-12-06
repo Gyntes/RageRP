@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121212">
+  <meta name="description" content="Официальный форум игрового проекта TTRP-Тула.">
+  <title>TTRP-Тула — форум</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body data-page="home">
+  <div data-site-header></div>
+  <main class="page-wrap">
+    <section class="hero">
+      <div class="hero-kicker">ФОРУМ ИГРОВОГО СООБЩЕСТВА</div>
+      <h1>Твоя история<br><span>начинается в Туле.</span></h1>
+      <p>Обсуждай жизнь города, находи союзников и создавай свою историю.</p>
+      <a class="button button-primary" href="#forum">Перейти к разделам <span aria-hidden="true">↓</span></a>
+      <div class="hero-mark" aria-hidden="true">T<span>.</span></div>
+    </section>
+
+    <section class="content-section" id="forum" aria-labelledby="forum-title">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">СООБЩЕСТВО</div>
+          <h2 id="forum-title">Разделы форума</h2>
+        </div>
+        <div class="home-tools">
+          <label class="search-control" for="forum-search">
+            <span aria-hidden="true">⌕</span>
+            <input id="forum-search" type="search" placeholder="Найти раздел..." autocomplete="off">
+          </label>
+          <button class="button button-primary" type="button" data-create-topic>Создать тему <span aria-hidden="true">＋</span></button>
+        </div>
+      </div>
+      <p class="page-error" data-page-error role="alert" hidden></p>
+      <p class="search-empty" data-search-empty hidden>Ничего не найдено. Попробуйте изменить запрос.</p>
+      <div class="forum-groups" data-forum-groups></div>
+    </section>
+
+    <section class="content-section announcements-section" data-announcements aria-label="Объявления администрации" hidden></section>
+
+    <section class="content-section latest-section" id="latest" aria-labelledby="latest-title">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">СВЕЖЕЕ ОБСУЖДЕНИЕ</div>
+          <h2 id="latest-title">Последние сообщения</h2>
+        </div>
+        <a class="text-link" href="forum.html?server=1">Открыть форум <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="latest-list" data-home-latest></div>
+      <p class="empty-state" data-home-latest-empty hidden>Тем пока нет. Войдите и создайте первую тему.</p>
+    </section>
+  </main>
+  <div data-site-footer></div>
+</body>
+</html>

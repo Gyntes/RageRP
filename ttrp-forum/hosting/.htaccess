@@ -1,0 +1,9 @@
+Options -Indexes
+DirectoryIndex index.html
+
+<FilesMatch "^(config\.php|config\.example\.php|common\.php|structure\.json|prepare-hosting\.cmd)$">
+  Require all denied
+</FilesMatch>
+
+RewriteEngine On
+RewriteRule ^api(?:/.*)?$ api.php [QSA,L]

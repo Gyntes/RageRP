@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101417">
+  <meta name="description" content="Официальный форум сообщества TTRP-Тула — новости, обсуждения и поддержка.">
+  <title>Форум TTRP-Тула</title>
+  <link rel="stylesheet" href="/styles.css?v=16">
+  <script src="/app.js?v=14" defer></script>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="TTRP-Тула — главная">
+        <img class="brand-image" src="/ttrp-logo.webp?v=1" alt="">
+      </a>
+      <nav class="main-nav" aria-label="Основная навигация">
+        <a class="nav-link is-active" href="#forum" data-home-link>Форум</a>
+        <a class="nav-link" href="#forum" data-category-link="rules">Правила</a>
+        <a class="nav-link" href="#forum" data-category-link="support">Поддержка</a>
+      </nav>
+      <div class="header-actions">
+        <button class="button button-quiet" id="login-open" type="button">Войти</button>
+        <button class="button button-gold button-small" id="register-open" type="button">Создать аккаунт <span aria-hidden="true">↗</span></button>
+        <div class="user-menu is-hidden" id="user-menu">
+          <span class="user-avatar" id="user-avatar">T</span>
+          <span class="user-name" id="user-name"></span>
+          <button class="icon-button" id="logout-button" type="button" aria-label="Выйти">↗</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="eyebrow-dot"></span> ОФИЦИАЛЬНОЕ СООБЩЕСТВО</div>
+          <h1 id="hero-title">Твоя история.<br><span>Твоя Тула.</span></h1>
+          <p>Обсуждай жизнь проекта, делись историями и находи своих людей в городе.</p>
+          <div class="hero-actions">
+            <button class="button button-gold" id="hero-register" type="button">Присоединиться <span aria-hidden="true">↗</span></button>
+            <a class="button button-outline" href="#forum" data-home-link>Исследовать форум <span aria-hidden="true">↓</span></a>
+          </div>
+          <div class="hero-footnote"><span class="online-pulse"></span> Форум открыт для жителей TTRP-Тула</div>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <div class="sun-haze"></div>
+          <div class="cityline cityline-back"></div>
+          <div class="cityline cityline-front"></div>
+          <div class="hero-orbit orbit-one"></div>
+          <div class="hero-orbit orbit-two"></div>
+          <div class="city-label"><span>54°11' N</span><span>37°37' E</span></div>
+          <div class="hero-stamp"><span>RUSSIA</span><strong>ТУЛА</strong><small>РП-СООБЩЕСТВО</small></div>
+        </div>
+        <div class="hero-index"><span>01</span><span class="index-line"></span><span>СООБЩЕСТВО</span></div>
+      </section>
+
+      <section class="forum-section" id="forum" aria-labelledby="forum-title">
+        <div class="section-heading">
+          <div>
+            <div class="eyebrow eyebrow-muted">МЕСТО ВСТРЕЧИ ЖИТЕЛЕЙ</div>
+            <h2 id="forum-title">Форум сообщества<span class="heading-period">.</span></h2>
+          </div>
+          <button class="button button-gold" id="new-topic-open" type="button">Новая тема <span aria-hidden="true">＋</span></button>
+        </div>
+
+        <div class="forum-toolbar">
+          <div class="breadcrumbs"><span>Сообщество</span><span class="crumb-separator">/</span><strong id="active-category-label">Все разделы</strong></div>
+          <form class="search-form" id="search-form" role="search">
+            <label class="sr-only" for="search-input">Поиск по темам</label>
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <input id="search-input" type="search" placeholder="Поиск по форуму">
+            <kbd>↵</kbd>
+          </form>
+        </div>
+
+        <div class="forum-layout">
+          <aside class="forum-sidebar" aria-label="Разделы форума">
+            <div class="sidebar-title">РАЗДЕЛЫ <span id="category-count"></span></div>
+            <button class="category-link is-selected" type="button" data-category="">
+              <span class="category-icon">⌂</span><span class="category-name">Все разделы</span><span class="category-total" id="all-topic-count">0</span>
+            </button>
+            <div id="category-list"></div>
+            <div class="sidebar-note">
+              <span class="note-icon">✳</span>
+              <strong>Есть вопрос?</strong>
+              <p>Команда проекта и игроки помогут разобраться.</p>
+              <button type="button" class="text-link" data-category-link="support">Перейти в поддержку <span aria-hidden="true">→</span></button>
+            </div>
+          </aside>
+
+          <div class="topic-column">
+            <div class="topic-list-header">
+              <div><span class="live-dot"></span><strong>Обсуждения</strong><span class="topic-subtitle">Последние темы сообщества</span></div>
+              <span class="sort-label">СНАЧАЛА НОВЫЕ <span aria-hidden="true">⌄</span></span>
+            </div>
+            <div class="topic-list" id="topic-list" aria-live="polite">
+              <div class="loading-state"><span class="loader"></span> Загружаем форум…</div>
+            </div>
+            <div class="empty-state is-hidden" id="empty-state">
+              <span>⌕</span><strong>Тем не найдено</strong><p>Попробуйте изменить поиск или выбрать другой раздел.</p>
+              <button class="text-link" id="clear-filters" type="button">Сбросить фильтры</button>
+            </div>
+            <div class="list-footer"><span id="topic-count-label">Загрузка тем…</span><button class="text-link" id="show-all" type="button">Показать ещё темы <span aria-hidden="true">→</span></button></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="category-view is-hidden" id="category-view" aria-labelledby="category-page-title">
+        <nav class="category-breadcrumbs" aria-label="Хлебные крошки">
+          <button class="text-link" type="button" data-home-link>Форум</button>
+          <span aria-hidden="true">›</span>
+          <span id="category-breadcrumb-name"></span>
+        </nav>
+        <header class="category-page-heading">
+          <div>
+            <div class="eyebrow eyebrow-muted">РАЗДЕЛ СООБЩЕСТВА TTRP-ТУЛА</div>
+            <h1 id="category-page-title"></h1>
+            <p id="category-page-description"></p>
+          </div>
+          <button class="button button-gold" id="category-new-topic" type="button">Новая тема <span aria-hidden="true">＋</span></button>
+        </header>
+        <aside class="support-contact-note is-hidden" id="support-contact-note" aria-label="Обращение к администрации и лидерам">
+          <span aria-hidden="true">✦</span>
+          <div>
+            <strong>Напишите администраторам и лидерам проекта</strong>
+            <p>Обращение будет публичным для всех участников форума; ответы появятся в той же теме.</p>
+          </div>
+        </aside>
+        <div class="category-toolbar">
+          <div class="category-thread-count"><span class="live-dot"></span><strong>Темы раздела</strong><span id="category-count-label"></span></div>
+          <form class="search-form" id="category-search-form" role="search">
+            <label class="sr-only" for="category-search-input">Поиск в разделе</label>
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <input id="category-search-input" type="search" placeholder="Поиск в разделе">
+          </form>
+        </div>
+        <div class="category-topic-table">
+          <div class="category-table-heading"><span>ТЕМА</span><span>ОТВЕТОВ</span><span>ПОСЛЕДНЯЯ АКТИВНОСТЬ</span></div>
+          <div class="category-topic-list" id="category-topic-list" aria-live="polite"></div>
+          <div class="empty-state is-hidden" id="category-empty-state">
+            <span>⌕</span><strong>Тем не найдено</strong><p>Попробуйте изменить поисковый запрос.</p>
+          </div>
+        </div>
+        <div class="category-page-footer">
+          <span id="category-page-summary"></span>
+          <button class="text-link is-hidden" id="category-more" type="button">Показать ещё темы <span aria-hidden="true">→</span></button>
+        </div>
+      </section>
+
+      <section class="community-strip" id="community-strip" aria-label="Статистика форума">
+        <div class="community-message"><span class="strip-symbol">T.</span><div><strong>Город начинается с людей.</strong><p>Стань частью историй, которые создаются здесь и сейчас.</p></div></div>
+        <div class="stat"><strong id="stat-topics">—</strong><span>ТЕМ</span></div>
+        <div class="stat"><strong id="stat-replies">—</strong><span>ОТВЕТОВ</span></div>
+        <div class="stat"><strong id="stat-members">—</strong><span>ЖИТЕЛЕЙ</span></div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <a class="footer-brand" href="/" aria-label="TTRP-Тула — главная">
+        <img class="footer-image" src="/ttrp-logo.webp?v=1" alt="">
+      </a>
+      <span>Сообщество проекта TTRP-Тула</span>
+      <span class="footer-right">СОЗДАНО ДЛЯ ИГРОКОВ <span>✦</span></span>
+    </footer>
+  </div>
+
+  <dialog class="modal auth-dialog" id="auth-dialog">
+    <form class="auth-form" id="auth-form">
+      <header class="auth-header">
+        <h2 id="auth-title">Вход</h2>
+        <button class="auth-close" type="button" data-close-dialog aria-label="Закрыть">×</button>
+      </header>
+      <div class="auth-body">
+        <p class="auth-intro" id="auth-description">Войдите, чтобы продолжить общение.</p>
+        <div class="auth-field-row">
+          <label class="auth-field-label" for="auth-username">Имя пользователя<small>Обязательное поле</small></label>
+          <div class="auth-field-controls">
+            <input class="form-input" id="auth-username" name="username" autocomplete="username" minlength="3" maxlength="24" required>
+            <p class="auth-field-help is-hidden" id="username-hint">Можно использовать буквы, цифры, пробелы и дефисы. После регистрации изменить имя нельзя.</p>
+          </div>
+        </div>
+        <div class="auth-field-row is-hidden" id="auth-email-row">
+          <label class="auth-field-label" for="auth-email">Электронная почта<small>Обязательное поле</small></label>
+          <div class="auth-field-controls">
+            <input class="form-input" id="auth-email" name="email" type="email" autocomplete="email" maxlength="254">
+          </div>
+        </div>
+        <div class="auth-field-row is-hidden" id="auth-server-row">
+          <label class="auth-field-label">Сервер<small>Выберите хотя бы один</small></label>
+          <div class="auth-field-controls auth-server-list" id="auth-server-list">
+            <label><input type="checkbox" name="server" value="1"><span>RMRP Сервер №1 | Рублёвка</span></label>
+            <label><input type="checkbox" name="server" value="2"><span>RMRP Сервер №2 | Арбат</span></label>
+            <label><input type="checkbox" name="server" value="3"><span>RMRP Сервер №3 | Палехи</span></label>
+            <label><input type="checkbox" name="server" value="4"><span>RMRP Сервер №4 | Тверской</span></label>
+            <label><input type="checkbox" name="server" value="5"><span>RMRP Сервер №5 | Кутузовский</span></label>
+            <label><input type="checkbox" name="server" value="6"><span>RMRP Сервер №6 | Лубянка</span></label>
+            <label><input type="checkbox" name="server" value="7"><span>RMRP Сервер №7 | Таганский</span></label>
+          </div>
+        </div>
+        <div class="auth-field-row is-hidden" id="auth-static-id-row">
+          <label class="auth-field-label" for="auth-static-id">Статический ID<small>Обязательное поле</small></label>
+          <div class="auth-field-controls">
+            <input class="form-input" id="auth-static-id" name="staticId" inputmode="numeric" maxlength="7" placeholder="Например, 123-456" autocomplete="off">
+          </div>
+        </div>
+        <div class="auth-field-row">
+          <label class="auth-field-label" for="auth-password">Пароль<small>Обязательное поле</small></label>
+          <div class="auth-field-controls">
+            <div class="auth-password-control">
+              <input class="form-input" id="auth-password" name="password" type="password" autocomplete="current-password" minlength="10" maxlength="72" required>
+              <button class="auth-password-toggle" id="auth-password-toggle" type="button" aria-pressed="false">Показать</button>
+            </div>
+            <div class="auth-strength-meter is-hidden" id="password-strength" role="meter" aria-label="Надёжность пароля" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0">
+              <span id="password-strength-fill"></span>
+            </div>
+            <p class="auth-field-help" id="password-hint">Минимум 10 символов.</p>
+          </div>
+        </div>
+        <div class="auth-consent-row is-hidden" id="auth-consent-row">
+          <span aria-hidden="true"></span>
+          <label class="auth-consent-label">
+            <input id="auth-accepted-rules" name="acceptedRules" type="checkbox" required>
+            <span>Я согласен(на) с <a href="/#section/rules" target="_blank" rel="noopener">правилами форума</a>.</span>
+          </label>
+        </div>
+        <p class="form-error auth-error" id="auth-error" aria-live="polite"></p>
+      </div>
+      <footer class="auth-footer">
+        <button class="modal-switch" id="auth-switch" type="button">Нет аккаунта? <strong>Зарегистрироваться</strong></button>
+        <button class="button button-gold auth-submit" id="auth-submit" type="submit">Войти в аккаунт <span aria-hidden="true">↗</span></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="new-topic-dialog">
+    <form class="modal-card" id="new-topic-form">
+      <button class="modal-close" type="button" data-close-dialog aria-label="Закрыть">×</button>
+      <div class="modal-kicker" id="topic-modal-kicker">НАЧНИ ОБСУЖДЕНИЕ</div>
+      <h2 id="topic-modal-title">Новая тема</h2>
+      <p class="modal-description" id="topic-modal-description">Выбери раздел и расскажи, что думаешь.</p>
+      <label class="form-label" id="topic-category-label" for="topic-category">Раздел</label>
+      <select class="form-input" id="topic-category" name="category" required></select>
+      <label class="form-label" for="topic-title">Заголовок</label>
+      <input class="form-input" id="topic-title" name="title" minlength="8" maxlength="100" required placeholder="О чём поговорим?">
+      <label class="form-label" id="topic-body-label">Сообщение</label>
+      <div class="message-editor">
+        <div class="message-format-toolbar" role="toolbar" aria-label="Форматирование сообщения">
+          <button type="button" class="message-format-button" data-message-format="heading" title="Добавить заголовок раздела">Заголовок</button>
+          <button type="button" class="message-format-button" data-message-format="bold" title="Выделить текст жирным"><strong>Жирный</strong></button>
+          <button type="button" class="message-format-button" data-message-format="italic" title="Выделить текст курсивом"><em>Курсив</em></button>
+          <button type="button" class="message-format-button" data-message-format="underline" title="Подчеркнуть текст"><u>Подчёркнутый</u></button>
+          <button type="button" class="message-format-button message-format-red" data-message-format="red" title="Выделить текст цветом">Цвет</button>
+          <button type="button" class="message-format-button" data-message-format="orderedList" title="Нумерованный список">1. Список</button>
+          <button type="button" class="message-format-button" data-message-format="unorderedList" title="Маркированный список">• Список</button>
+          <button type="button" class="message-format-button" data-message-format="undo" title="Отменить действие">↶</button>
+          <button type="button" class="message-format-button" data-message-format="redo" title="Повторить действие">↷</button>
+        </div>
+        <div class="form-input form-textarea message-editor-input" id="topic-body-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="topic-body-label" data-message-editor-input data-placeholder="Напишите текст темы…"></div>
+        <textarea class="message-editor-value" id="topic-body" name="body" data-message-body aria-hidden="true" tabindex="-1"></textarea>
+        <div class="message-preview-panel">
+          <span class="message-preview-label">Предпросмотр</span>
+          <div class="message-preview is-empty" data-message-preview>Здесь появится оформление сообщения.</div>
+        </div>
+      </div>
+      <p class="form-error" id="topic-error" aria-live="polite"></p>
+      <button class="button button-gold modal-submit" id="topic-submit" type="submit">Опубликовать тему <span aria-hidden="true">↗</span></button>
+    </form>
+  </dialog>
+
+  <dialog class="modal topic-modal" id="topic-dialog">
+    <article class="modal-card topic-detail" id="topic-detail"></article>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121212">
+  <meta name="description" content="Разделы игрового сервера TTRP-Тула.">
+  <title>Сервер №1 | Центральный — TTRP-Тула</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body data-page="forum">
+  <div data-site-header></div>
+  <main class="page-wrap inner-page">
+    <nav class="breadcrumbs" aria-label="Хлебные крошки"><a href="index.html">Главная</a><span>›</span><span data-server-crumb>Сервер №1 | Центральный</span></nav>
+    <section class="content-section">
+      <div class="section-heading">
+        <div><div class="eyebrow" data-forum-eyebrow>TTRP ИГРОВОЙ СЕРВЕР</div><h1 data-server-title>Сервер №1 | Центральный</h1></div>
+        <div class="server-status"><span class="server-overview-stats" data-server-stats></span><button class="button button-primary" type="button" data-create-topic>Создать тему <span aria-hidden="true">＋</span></button></div>
+      </div>
+      <p class="section-intro">Выберите подраздел, чтобы ознакомиться с обсуждениями, заявлениями и материалами сообщества.</p>
+      <p class="page-error" data-page-error role="alert" hidden></p>
+      <div class="server-forums" data-server-forums></div>
+    </section>
+    <section class="content-section topic-table-section" aria-labelledby="topics-title">
+      <div class="section-heading">
+        <div><div class="eyebrow">ОБСУЖДЕНИЯ СООБЩЕСТВА</div><h2 id="topics-title">Последние темы</h2></div>
+        <span class="muted-label" data-topic-count></span>
+      </div>
+      <div class="topic-table" role="table" aria-label="Последние темы">
+        <div class="topic-table-head" role="row"><span role="columnheader">Название темы</span><span role="columnheader">Автор</span><span role="columnheader">Дата</span><span role="columnheader">Ответы / Просмотры</span></div>
+        <div class="topic-table-rows" data-topic-rows></div>
+      </div>
+      <p class="empty-state" data-topic-empty hidden>В этом разделе пока нет тем.</p>
+    </section>
+  </main>
+  <div data-site-footer></div>
+</body>
+</html>
